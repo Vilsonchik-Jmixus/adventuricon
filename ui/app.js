@@ -4,6 +4,7 @@ const api = window.dm;
 const windowParams = new URLSearchParams(location.search);
 const detachedPanel = windowParams.get('panel');
 const isPreview = windowParams.has('preview');
+const isLanPlayer = windowParams.has('lan');
 const isPlayerMap = detachedPanel === 'map';
 let state, detached = [], currentFolder = 'Общее', expanded = null;
 let editingCombatant = null, editingContext, gridContext, playerSettingsContext, managedSlot;
@@ -333,7 +334,7 @@ function renderMap() {
   $('zoom-label').textContent = mode === 'follow' ? `${Math.round(zoom * 100)}%` : 'Авто';
   $('fit-map').setAttribute('aria-pressed', String(mode === 'fit'));
   syncMapTokenControls();
-  $('player-settings').hidden = !!detachedPanel || !detached.some(id => id === 'map' || id === 'preview');
+  $('player-settings').hidden = !!detachedPanel;
   $('undo-map').disabled = !canUndoMap;
   layoutMap();
   mapScene.render(state, boardLayout, previewToken, campaignId);
@@ -361,7 +362,7 @@ function syncMapTokenControls() {
 function syncPlayerMapStatus() {
   if (detachedPanel) return;
   const indicator = $('map-player-status');
-  const live = detached.includes('map');
+  const live = detached.includes('map') || detached.includes('lan');
   indicator.hidden = !live && !detached.includes('preview');
   const text = playerBlackout ? 'Экран скрыт' : presentation?.image ? 'Игрокам показана иллюстрация' : live ? 'Карта видна игрокам' : 'Предпросмотр карты';
   if (indicator.textContent !== text) indicator.textContent = text;
@@ -1863,7 +1864,36 @@ $('player-settings').onclick = () => {
   $('player-fit').value = state.map.playerFit ?? 'fill';
   $('player-rotation').value = state.map.playerRotation ?? '';
   openDialog('player-dialog');
+  updatePlayerLink('status');
 };
+let playerLinkBusy = false;
+async function updatePlayerLink(action) {
+  if (playerLinkBusy) return;
+  const address = $('lan-address');
+  playerLinkBusy = true;
+  for (const id of ['lan-start', 'lan-stop', 'lan-copy']) $(id).disabled = true;
+  try {
+    const response = await result(api.playerLink(action, address.value));
+    if (!response?.ok) return;
+    const { addresses, url, qr } = response;
+    const saved = address.value;
+    address.replaceChildren(...(addresses.length ? addresses.map(value => new Option(value, value))
+      : [new Option('Локальная сеть недоступна', '')]));
+    if (addresses.includes(saved)) address.value = saved;
+    address.disabled = !!url || !addresses.length;
+    $('lan-start').hidden = !!url;
+    for (const id of ['lan-stop', 'lan-copy', 'lan-url', 'lan-qr']) $(id).hidden = !url;
+    $('lan-url').value = url;
+    if (qr) $('lan-qr').src = qr;
+    else $('lan-qr').removeAttribute('src');
+    if (action === 'copy' && url) toast('Ссылка скопирована');
+  } finally {
+    playerLinkBusy = false;
+    $('lan-start').disabled = !address.value;
+    $('lan-stop').disabled = $('lan-copy').disabled = false;
+  }
+}
+for (const action of ['start', 'stop', 'copy']) $(`lan-${action}`).onclick = () => updatePlayerLink(action);
 $('toggle-player-health').onchange = e => dispatch('map:settings', { playerHealth: e.target.checked }, playerSettingsContext);
 $('player-fit').onchange = e => dispatch('map:settings', { playerFit: e.target.value }, playerSettingsContext);
 $('player-rotation').onchange = async e => {
@@ -1967,7 +1997,7 @@ function runShortcut(command) {
   if (command === 'workspace') return changeWorkspace(workspaceMode() === 'game' ? 'preparation' : 'game');
   if (command === 'fullscreen') return result(api.fullscreen());
   if (command === 'fog') return mapScene.toggleFog();
-  if (command === 'blackout' && detached.includes('map')) {
+  if (command === 'blackout' && (detached.includes('map') || detached.includes('lan'))) {
     $('toggle-player-blackout').checked = !playerBlackout;
     $('toggle-player-blackout').dispatchEvent(new Event('change'));
   }
@@ -2081,7 +2111,7 @@ $('map-tokens').addEventListener('pointerdown', e => {
   const grabRow = Math.floor((grab.y / z - m.offsetY) / m.grid) - original.row;
   let lastStep = -Infinity;
   let position = original, cursor = original, moved = false, blocked = false, previewFrame = 0;
-  const mirrors = () => detached.some(panel => panel === 'map' || panel === 'preview');
+  const mirrors = () => detached.some(panel => panel === 'map' || panel === 'preview' || panel === 'lan');
   const sameCell = (a, b) => a.col === b.col && a.row === b.row;
   const refresh = () => {
     blocked = MapGeometry.routeBlocked(m, MapGeometry.blockingWalls(state.terrain), [original, ...waypoints, cursor], size);
@@ -2481,6 +2511,7 @@ api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(v
     document.title = title + ' · Адвентурикон';
     if (isPlayerMap) {
       document.body.classList.add('player-map');
+      if (isLanPlayer) document.body.classList.add('player-fullscreen', 'lan-player');
       if (isPreview) document.body.classList.add('preview-screen');
       document.querySelector('.map h1').textContent = 'Карта игроков';
       document.title = isPreview ? 'Предпросмотр экрана игроков' : 'Карта игроков · Адвентурикон';

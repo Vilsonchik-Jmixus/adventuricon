@@ -18,6 +18,7 @@ const { defaults: shortcutDefaults, validateShortcuts, restoreShortcuts, matchSh
 const { searchCampaign } = require('./campaign-search.cjs');
 const { pads, preferenceDefaults, padShortcut, moveSound } = require('../ui/sound-library.js');
 const { audioResponse } = require('./audio-response.cjs');
+const { localAddresses, startPlayerLink } = require('./player-link.cjs');
 const { padAsset, sanitizeSlot, normalizeProfiles, editProfile } = require('./soundpad-profiles.cjs');
 const TEST = process.env.DM_SCREEN_TEST === '1';
 const mac = process.platform === 'darwin';
@@ -99,7 +100,16 @@ function localSender(event) {
 function sendAll(channel, payload) {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents.getURL().startsWith('dm://app/')) w.webContents.send(channel, payload);
 }
-const playerSurface = owner => ['map', 'preview'].some(id => windows.get(id)?.webContents === owner);
+const playerSurface = owner => ['map', 'preview', 'lan'].some(id => windows.get(id)?.webContents === owner);
+let playerLink, playerLinkStarting = false;
+const playerLinkAddresses = () => TEST ? ['127.0.0.1'] : localAddresses();
+function stopPlayerLink() {
+  playerLink?.stop();
+  playerLink = null;
+  const window = windows.get('lan');
+  windows.delete('lan');
+  if (window && !window.isDestroyed()) window.destroy();
+}
 function playerFrame() {
   const player = windows.get('map');
   return player && !player.isDestroyed() ? { size: player.getContentSize(), fullscreen: player.isFullScreen() } : null;
@@ -288,7 +298,7 @@ function boundsOnScreen(bounds, defaults) {
   if (!visible) return defaults;
   return { x: bounds.x, y: bounds.y, width: Math.max(360, Math.min(bounds.width, 7680)), height: Math.max(300, Math.min(bounds.height, 4320)) };
 }
-function secureWindow(options = {}, showInactive = false) {
+function secureWindow(options = {}, showInactive = false, keepHidden = false) {
   const w = new BrowserWindow({ width: 1500, height: 950, minWidth: 940, minHeight: 640,
     backgroundColor: ScreenThemes[currentTheme].background, show: false, icon: getThemeImage(currentTheme), ...options,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
@@ -299,7 +309,7 @@ function secureWindow(options = {}, showInactive = false) {
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('dm://app/')) e.preventDefault(); });
   if (process.platform === 'win32') w.on('show', () => applyWindowTheme(w));
   w.once('ready-to-show', () => {
-    if (TEST) return;
+    if (TEST || keepHidden) return;
     if (showInactive) w.showInactive();
     else w.show();
   });
@@ -580,7 +590,7 @@ function detach(id, focus = true) {
   });
   w.on('closed', () => {
     windows.delete(id);
-    if (id === 'map') presentation = null;
+    if (id === 'map' && !windows.has('lan')) presentation = null;
     if (!quitting) broadcast();
   });
   if (id === 'map') {
@@ -595,6 +605,7 @@ function switchCampaign(id) {
   if (id === campaigns.index.active) return;
   if (downloadProcess) throw new Error('Дождись завершения загрузки музыки или отмени её');
   const next = campaigns.select(id);
+  stopPlayerLink();
   ({ state, assets, file: store } = next);
   mapHistory.clear();
   mapCameras.clear();
@@ -660,6 +671,40 @@ function setupIPC() {
       mainFullscreen: event.sender === mainWindow?.webContents && mainWindow.isFullScreen(),
       conditionDefinitions: CONDITIONS, combatRoles: ROLES, referenceLinks: REFERENCE_LINKS,
       reference: referenceState(), shortcuts, soundPreferences, activePads, soundpadPlaying, musicPosition, test: TEST, mac, theme: currentTheme, welcomeAtStart: !TEST || process.env.DM_SCREEN_WELCOME_TEST === '1' };
+  });
+  handle('player-link', async (event, { action, address }) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('Ссылкой управляет мастер');
+    if (action === 'stop' && !playerLinkStarting) {
+      stopPlayerLink();
+      broadcast();
+    }
+    if (action === 'start' && !playerLink && !playerLinkStarting) {
+      if (!playerLinkAddresses().includes(address)) throw new Error('Выбери доступный адрес локальной сети');
+      playerLinkStarting = true;
+      const window = secureWindow({ width: 1280, height: 800, useContentSize: true, frame: false }, false, true);
+      windows.set('lan', window);
+      try {
+        await window.loadURL('dm://app/index.html?panel=map&lan=1');
+        const link = await startPlayerLink({ address, capture: async () => {
+          if (window.isDestroyed()) return null;
+          const frame = await window.webContents.capturePage();
+          if (frame.isEmpty()) return null;
+          return (frame.getSize().width > 1280 ? frame.resize({ width: 1280 }) : frame).toJPEG(76);
+        } });
+        if (quitting || windows.get('lan') !== window) {
+          link.stop();
+          throw new Error('Показ был остановлен');
+        }
+        playerLink = link;
+        broadcast();
+      } catch (error) {
+        stopPlayerLink();
+        broadcast();
+        throw error;
+      } finally { playerLinkStarting = false; }
+    }
+    if (action === 'copy' && playerLink) clipboard.writeText(playerLink.url);
+    return { ok: true, addresses: playerLinkAddresses(), url: playerLink?.url ?? '', qr: playerLink?.qr ?? '' };
   });
   handle('sound-preferences', (_, values) => {
     const { categories, enabled, volume, clicks, dice, effects, movement } = values;
@@ -923,7 +968,7 @@ function setupIPC() {
       if (!image) throw new Error('Изображение не найдено');
       presentation = image;
       recentImages = [ref, ...recentImages.filter(item => item.source !== source || item.id !== id)].slice(0, 12);
-      if (!windows.has('map')) detach('map', false);
+      if (!windows.has('map') && !windows.has('lan')) detach('map', false);
     }
     broadcast();
     return { ok: true, covered: playerBlackout };
@@ -959,6 +1004,7 @@ function setupIPC() {
     const camera = preview.camera;
     if (camera && Number.isFinite(camera.x) && Number.isFinite(camera.y)) mapCameras.set(state.activeMapId, camera);
     if (typeof preview.blackout === 'boolean') playerBlackout = preview.blackout;
+    if (typeof preview.blackout === 'boolean') broadcast();
     const ping = preview.ping;
     const token = preview.token;
     const board = state.boards.find(item => item.id === state.activeMapId);
@@ -972,7 +1018,7 @@ function setupIPC() {
       ...(ping && Number.isFinite(ping.x) && Number.isFinite(ping.y) ? { ping } : {}),
       ...(Object.hasOwn(preview, 'token') ? { token: valid ? token : null } : {})
     };
-    for (const id of ['map', 'preview']) windows.get(id)?.webContents.send('status', message);
+    for (const id of ['map', 'preview', 'lan']) windows.get(id)?.webContents.send('status', message);
   });
   handle('fullscreen', event => { const w = BrowserWindow.fromWebContents(event.sender); w.setFullScreen(!w.isFullScreen()); return { ok: true }; });
   ipcMain.on('resize-window', (event, p) => {
@@ -1227,5 +1273,5 @@ app.whenReady().then(async () => {
   mainWindow.on('close', () => { quitting = true; for (const w of windows.values()) w.close(); });
   await mainWindow.loadURL('dm://app/index.html');
 });
-app.on('before-quit', () => { quitting = true; downloadProcess?.stop('Загрузка отменена'); soundpadImport?.stop(); });
+app.on('before-quit', () => { quitting = true; stopPlayerLink(); downloadProcess?.stop('Загрузка отменена'); soundpadImport?.stop(); });
 app.on('window-all-closed', () => app.quit());

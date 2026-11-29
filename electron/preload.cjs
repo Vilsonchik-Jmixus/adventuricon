@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('dm', {
   init: () => ipcRenderer.invoke('init'),
+  playerLink: (action, address) => ipcRenderer.invoke('player-link', { action, address }),
   setTheme: id => ipcRenderer.invoke('set-theme', id),
   setShortcuts: bindings => ipcRenderer.invoke('set-shortcuts', bindings),
   campaign: payload => ipcRenderer.invoke('campaign', payload),

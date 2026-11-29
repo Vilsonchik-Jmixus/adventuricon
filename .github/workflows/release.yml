@@ -90,6 +90,7 @@ jobs:
           node tests/sound-update-smoke.cjs
           node tests/dice-portals-smoke.cjs
           node tests/battle-map-smoke.cjs
+          node tests/player-link-smoke.cjs
       - name: Verify packaged Linux desktop
         if: runner.os == 'Linux'
         shell: bash
@@ -104,6 +105,7 @@ jobs:
             node tests/map-window-smoke.cjs
             node tests/browser-zoom-smoke.cjs
             node tests/campaign-tools-smoke.cjs
+            node tests/player-link-smoke.cjs
           '
       - name: Verify packaged macOS desktop
         if: runner.os == 'macOS'
@@ -118,6 +120,7 @@ jobs:
           test -x "$DM_SCREEN_EXECUTABLE"
           node tests/welcome-smoke.cjs
           node tests/map-window-smoke.cjs
+          node tests/player-link-smoke.cjs
           node tests/story-smoke.cjs
           node tests/browser-zoom-smoke.cjs
           node tests/campaign-tools-smoke.cjs

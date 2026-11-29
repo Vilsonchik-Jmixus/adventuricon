@@ -308,6 +308,18 @@
   <dialog id="player-dialog">
     <div class="dialog-heading"><h2 data-pixel-icon="eye">Экран игроков</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
     <div class="player-options">
+      <fieldset id="lan-link-settings">
+        <legend>Экран по ссылке</legend>
+        <p class="dialog-hint">Игроки подключаются из той же Wi-Fi сети. Ссылка открывает показ карты в браузере.</p>
+        <label>Адрес компьютера<select id="lan-address"></select></label>
+        <div class="session-actions">
+          <button type="button" id="lan-start" data-pixel-icon="play">Начать показ</button>
+          <button type="button" id="lan-stop" data-pixel-icon="stop" hidden>Остановить показ</button>
+          <button type="button" id="lan-copy" data-pixel-icon="clipboard" hidden>Копировать ссылку</button>
+        </div>
+        <input id="lan-url" aria-label="Ссылка для игроков" readonly hidden>
+        <img id="lan-qr" alt="QR-код ссылки для игроков" width="172" height="172" hidden>
+      </fieldset>
       <label class="checkbox-label"><input id="toggle-player-health" type="checkbox"> Показывать ХП игроков и союзников</label>
       <label>Карта на экране игроков<select id="player-fit"><option value="fill">Заполнить экран</option><option value="fit">Вписать без растягивания</option><option value="follow">Следовать за мастером</option></select></label>
       <label>Ориентация у игроков<select id="player-rotation"><option value="">Как у мастера</option><option value="0">0° · Исходная</option><option value="90">90° · Вправо</option><option value="180">180° · Перевёрнутая</option><option value="270">270° · Влево</option></select></label>

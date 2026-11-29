@@ -131,6 +131,10 @@ input[type=range], progress { accent-color: #d3a16e; }
 .player-map .map-toolbar, .player-map #map-settings { display: none; }
 .player-map #player-blackout { position: absolute; inset: 42px 0 0; z-index: 9; background: #1b110d; display: grid; place-items: center; color: #bc9874; font: 10px var(--pixel); text-align: center; }
 .player-options { display: grid; gap: 14px; margin-top: 18px; }
+#player-dialog { max-height: calc(100dvh - 24px); overflow: auto; }
+#lan-link-settings { min-width: 0; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); }
+#lan-url { width: 100%; font-size: 12px; }
+#lan-qr { display: block; margin-inline: auto; image-rendering: pixelated; background: #fff; }
 #player-settings[aria-pressed="true"] { color: #f4c788; background: #24160f; }
 .map-ping {
   position: absolute;
