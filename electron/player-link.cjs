@@ -50,10 +50,10 @@ function localAddresses() {
     !entry.internal && /^(10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(entry.address)).map(entry => entry.address))];
 }
 
-async function startPlayerLink({ address, capture }) {
+async function startPlayerLink({ address, getFrame }) {
   const key = randomBytes(24).toString('hex');
-  let frame, sequence = 0, capturedAt = 0, pending, closed = false;
-  const server = http.createServer({ requestTimeout: 5000, headersTimeout: 5000, maxHeaderSize: 4096 }, async (req, res) => {
+  let frame, sequence = 0, lastPaint;
+  const server = http.createServer({ requestTimeout: 5000, headersTimeout: 5000, maxHeaderSize: 4096 }, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -65,14 +65,13 @@ async function startPlayerLink({ address, capture }) {
     if (req.url !== '/frame') return res.writeHead(404).end();
     if (req.headers.authorization !== `Bearer ${key}`) return res.writeHead(401).end();
     try {
-      if (!pending && Date.now() - capturedAt >= 125) {
-        pending = Promise.resolve().then(capture).then(next => {
-          if (next?.length && !frame?.equals(next)) { frame = next; sequence++; }
-          capturedAt = Date.now();
-        }).finally(() => { pending = null; });
+      const paint = getFrame();
+      if (paint && paint.id !== lastPaint) {
+        const { image } = paint;
+        const next = (image.getSize().width > 1280 ? image.resize({ width: 1280 }) : image).toJPEG(76);
+        if (next.length && !frame?.equals(next)) { frame = next; sequence++; }
+        lastPaint = paint.id;
       }
-      await pending;
-      if (closed || res.destroyed) return;
       if (!frame) return res.writeHead(204).end();
       const etag = `"${sequence}"`;
       if (req.headers['if-none-match'] === etag) return res.writeHead(304, { ETag: etag }).end();
@@ -91,7 +90,7 @@ async function startPlayerLink({ address, capture }) {
   qr.make();
   return {
     url, qr: qr.createDataURL(5, 20),
-    stop() { closed = true; server.close(); server.closeAllConnections(); },
+    stop() { server.close(); server.closeAllConnections(); },
   };
 }
 

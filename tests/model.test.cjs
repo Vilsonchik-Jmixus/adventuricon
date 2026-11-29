@@ -175,6 +175,32 @@ test('measurement templates are saved separately for each map and can be removed
   assert.equal(cleared.templates.length, 0);
   assert.equal(cleared.tokens, restored.tokens);
 });
+test('Fog reuses stationary sight while respecting walls, grid edits and older snapshots', () => {
+  let state = initialState();
+  const act = (type, payload) => { state = reducer(state, { type, payload }); return state.boards[0]; };
+  act('combatant:add', { name: 'Мира', role: 'player' });
+  act('combatant:add', { name: 'Лира', role: 'player' });
+  const [first, second] = state.battles[0].combatants;
+  act('token:add', { id: first.id, col: 4, row: 4 });
+  act('token:add', { id: second.id, col: 4, row: 12 });
+  const closed = act('terrain:add', { kind: 'door', a: { x: 320, y: 0 }, b: { x: 320, y: 1400 } });
+  const enabled = act('fog:enabled', { enabled: true });
+  const oldState = state;
+  assert.ok(!enabled.fog.explored.includes('5,12'));
+  const moved = act('token:move', { id: first.id, col: 3, row: 4 });
+  assert.ok(moved.fog.explored.includes('4,12'));
+  const opened = act('terrain:door', { id: closed.terrain[0].id });
+  assert.ok(opened.fog.explored.includes('5,12'));
+  act('token:visibility', { id: second.id, hidden: true });
+  const reset = act('fog:reset');
+  assert.ok(!reset.fog.explored.includes('5,12'));
+  const shifted = act('map:settings', { offsetX: 32 });
+  const [token] = shifted.tokens;
+  assert.deepEqual(shifted.fog.explored, [...MapGeometry.visibleCells(shifted.map, [{ ...token, range: 6 }], [])]);
+  const replayed = reducer(oldState, { type: 'fog:reset', payload: {} });
+  assert.deepEqual(replayed.boards[0].fog.explored, enabled.fog.explored);
+});
+
 test('Window walls stop tokens and allow sight and light from nearby origins', () => {
   let s = initialState();
   const act = (type, payload) => { s = reducer(s, { type, payload }); return activeView(s); };

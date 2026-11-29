@@ -247,24 +247,52 @@ function canMoveToken(board, token, col, row, waypoints = [], size = 1) {
   return Array.isArray(waypoints) && waypoints.length <= 32 && waypoints.every(validCell) &&
     !routeBlocked(board.map, blockingWalls(board.terrain), [token, ...waypoints, { col, row }], size);
 }
+const explorationSight = new WeakMap();
+const exploredSets = new WeakMap();
 function updateExploration(state, board) {
   if (!board.fog.enabled) return;
-  const placed = new Set(board.tokens.filter(token => !token.hidden).map(token => token.combatantId));
-  const players = new Map();
-  for (const { combatants } of state.battles) {
-    for (const actor of combatants) if (placed.has(actor.id) && revealsFog(actor)) players.set(actor.id, actor);
+  const walls = blockingWalls(board.terrain);
+  const { grid, offsetX, offsetY } = board.map;
+  const geometry = `${grid}:${offsetX}:${offsetY}`;
+  let cache = explorationSight.get(walls);
+  if (cache?.geometry !== geometry) {
+    cache = { geometry, byActor: new Map() };
+    explorationSight.set(walls, cache);
   }
-  const origins = board.tokens.filter(token => !token.hidden && players.has(token.combatantId))
-    .map(token => {
-      const actor = players.get(token.combatantId);
-      return { ...token, size: TokenStyle.size(actor.tokenSize), range: TokenStyle.vision(token.visionFeet ?? actor.visionFeet) / 5 };
-    });
-  const seen = visibleCells(board.map, origins, blockingWalls(board.terrain));
-  if (!seen.size) return;
-  const explored = new Set(board.fog.explored);
-  const previousSize = explored.size;
-  for (const cell of seen) explored.add(cell);
-  if (explored.size !== previousSize) board.fog.explored = [...explored].slice(-32000);
+  const placed = new Map(board.tokens.filter(token => !token.hidden).map(token => [token.combatantId, token]));
+  const nextSight = new Map();
+  const previous = board.fog.explored;
+  let explored = exploredSets.get(previous);
+  let added;
+  for (const { combatants } of state.battles) {
+    for (const actor of combatants) {
+      const token = placed.get(actor.id);
+      if (!token || !revealsFog(actor)) continue;
+      const { col, row } = token;
+      const size = TokenStyle.size(actor.tokenSize);
+      const range = TokenStyle.vision(token.visionFeet ?? actor.visionFeet) / 5;
+      const key = `${col},${row},${size},${range}`;
+      const cached = cache.byActor.get(actor.id);
+      const sight = cached?.key === key ? cached : { key, cells: visibleCells(board.map, [{ col, row, size, range }], walls) };
+      nextSight.set(actor.id, sight);
+    }
+  }
+  // Keep the same discovery order when several origins reveal new cells together.
+  for (const token of board.tokens) {
+    const sight = nextSight.get(token.combatantId);
+    if (!sight || token.hidden) continue;
+    if (!explored) {
+      explored = new Set(previous);
+      exploredSets.set(previous, explored);
+    }
+    for (const cell of sight.cells) {
+      if (!explored.has(cell)) (added ??= new Set()).add(cell);
+    }
+  }
+  cache.byActor = nextSight;
+  if (added?.size) {
+    board.fog.explored = [...explored, ...added].slice(-32000);
+  }
 }
 const terrainPoint = point => {
   if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error('Укажи точку на карте');

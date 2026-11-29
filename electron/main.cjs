@@ -299,9 +299,10 @@ function boundsOnScreen(bounds, defaults) {
   return { x: bounds.x, y: bounds.y, width: Math.max(360, Math.min(bounds.width, 7680)), height: Math.max(300, Math.min(bounds.height, 4320)) };
 }
 function secureWindow(options = {}, showInactive = false, keepHidden = false) {
+  const { webPreferences, ...bounds } = options;
   const w = new BrowserWindow({ width: 1500, height: 950, minWidth: 940, minHeight: 640,
-    backgroundColor: ScreenThemes[currentTheme].background, show: false, icon: getThemeImage(currentTheme), ...options,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+    backgroundColor: ScreenThemes[currentTheme].background, show: false, icon: getThemeImage(currentTheme), ...bounds,
+    webPreferences: { ...webPreferences, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (mac) w.webContents.on('before-input-event', (_, input) => {
     w.webContents.setIgnoreMenuShortcuts(!!matchShortcut(input, shortcuts) || !!input.meta && !input.shift && input.code === 'KeyZ');
@@ -681,16 +682,17 @@ function setupIPC() {
     if (action === 'start' && !playerLink && !playerLinkStarting) {
       if (!playerLinkAddresses().includes(address)) throw new Error('Выбери доступный адрес локальной сети');
       playerLinkStarting = true;
-      const window = secureWindow({ width: 1280, height: 800, useContentSize: true, frame: false }, false, true);
+      const window = secureWindow({ width: 1280, height: 800, useContentSize: true, frame: false,
+        webPreferences: { offscreen: true } }, false, true);
       windows.set('lan', window);
       try {
+        let latestPaint, paintCount = 0;
+        window.webContents.frameRate = 8;
+        window.webContents.on('paint', (_event, _dirty, image) => {
+          if (!image.isEmpty()) latestPaint = { image, id: ++paintCount };
+        });
         await window.loadURL('dm://app/index.html?panel=map&lan=1');
-        const link = await startPlayerLink({ address, capture: async () => {
-          if (window.isDestroyed()) return null;
-          const frame = await window.webContents.capturePage();
-          if (frame.isEmpty()) return null;
-          return (frame.getSize().width > 1280 ? frame.resize({ width: 1280 }) : frame).toJPEG(76);
-        } });
+        const link = await startPlayerLink({ address, getFrame: () => latestPaint });
         if (quitting || windows.get('lan') !== window) {
           link.stop();
           throw new Error('Показ был остановлен');

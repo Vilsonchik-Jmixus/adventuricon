@@ -171,7 +171,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
         fogKey.origins.every((origin, index) => sameOrigin(origin, origins[index]))) return;
     fogKey = { walls, origins, geometry };
     const updatedSight = new Map();
-    visible = new Set();
+    visible.clear();
     const ctx = prepareCanvas(fogLayer, width, height);
     ctx.drawImage(exploredLayer, 0, 0, width, height);
     ctx.globalCompositeOperation = 'destination-out';
@@ -179,11 +179,11 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     for (const token of origins) {
       const cached = sightCache.get(token.id);
       const sight = sameOrigin(cached?.token, token) ? cached : {
-        token, cells: MapGeometry.visibleCells(state.map, [token], walls),
+        token, cells: readOnly ? MapGeometry.visibleCells(state.map, [token], walls) : null,
         outline: MapGeometry.lightPolygon(MapGeometry.tokenCenter(state.map, token), grid * token.range, walls, grid)
       };
       updatedSight.set(token.id, sight);
-      for (const cell of sight.cells) visible.add(cell);
+      if (sight.cells) for (const cell of sight.cells) visible.add(cell);
       ctx.beginPath();
       for (const { x, y } of sight.outline) ctx.lineTo(x, y);
       ctx.closePath();

@@ -28,6 +28,18 @@ async function main() {
     const image = browser.locator('img');
     await expect(image).toHaveAttribute('src', /^blob:/);
     await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+    const authorization = 'Bearer ' + link.hash.slice(1);
+    const initialFrame = await fetch(frame, { headers: { authorization } });
+    assert.equal(initialFrame.status, 200);
+    assert.equal(initialFrame.headers.get('content-type'), 'image/jpeg');
+    await initialFrame.arrayBuffer();
+    let etag = initialFrame.headers.get('etag');
+    await expect.poll(async () => {
+      const response = await fetch(frame, { headers: { authorization, 'if-none-match': etag } });
+      await response.arrayBuffer();
+      etag = response.headers.get('etag') || etag;
+      return response.status;
+    }).toBe(304);
     await master.locator('#player-dialog [data-close-dialog]').click();
     const dispatch = (type, payload) => master.evaluate(async ([type, payload]) => {
       const result = await dm.dispatch(type, payload);
