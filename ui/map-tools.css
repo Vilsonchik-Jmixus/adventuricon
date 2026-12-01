@@ -23,13 +23,12 @@
 #map-workbench [data-map-group]::after { content: '⌄'; color: var(--muted); margin-left: .4em; }
 #map-workbench [aria-expanded="true"] { border-color: var(--mint); background: var(--wood-light); }
 .map-workbench-menu {
-  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0;
-  width: max-content; min-width: 100%; max-width: min(230px, 85vw);
+  position: fixed; inset: auto; margin: 0; width: max-content;
   padding: 4px; display: grid; gap: 3px; background: var(--panel);
   border: 1px solid var(--line); box-shadow: 0 7px 16px #0005;
+  color: var(--text);
   animation: map-menu-in 110ms ease-out;
 }
-#map-workbench > div:last-child .map-workbench-menu { left: auto; right: 0; }
 .map-workbench-menu button { text-align: left; min-height: 28px; }
 .map-workbench-menu .map-measure-group { display: grid; }
 #zone-hint { padding: 5px 8px; color: var(--muted); background: var(--panel); font-size: 11px; }

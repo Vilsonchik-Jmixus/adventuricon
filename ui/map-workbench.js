@@ -22,6 +22,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     button.setAttribute('aria-controls', `map-group-${id}`);
     panel.id = `map-group-${id}`;
     panel.className = 'map-workbench-menu';
+    panel.setAttribute('popover', 'manual');
     panel.hidden = true;
     for (const item of items) {
       const control = get(item);
@@ -40,6 +41,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     if (!openGroup) return false;
     const { button, panel } = controls.get(openGroup);
     openGroup = null;
+    panel.hidePopover();
     panel.hidden = true;
     button.setAttribute('aria-expanded', 'false');
     if (restoreFocus) button.focus({ preventScroll: true });
@@ -52,6 +54,15 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
       if (current === id) return;
       openGroup = id;
       panel.hidden = false;
+      const anchor = button.getBoundingClientRect();
+      const mapBounds = bar.closest('.panel').getBoundingClientRect();
+      const left = Math.max(4, mapBounds.left + 4), right = Math.min(innerWidth - 4, mapBounds.right - 4);
+      panel.style.maxWidth = `${Math.max(1, right - left)}px`;
+      panel.style.minWidth = `${Math.min(anchor.width, Math.max(1, right - left))}px`;
+      panel.showPopover();
+      const { width, height } = panel.getBoundingClientRect();
+      panel.style.left = `${Math.max(left, Math.min(anchor.left, right - width))}px`;
+      panel.style.top = `${anchor.bottom + height + 5 <= innerHeight ? anchor.bottom + 4 : Math.max(4, anchor.top - height - 4)}px`;
       button.setAttribute('aria-expanded', 'true');
     };
   }
@@ -61,6 +72,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
   document.addEventListener('pointerdown', event => {
     if (openGroup && !bar.contains(event.target)) closeGroup();
   }, true);
+  addEventListener('resize', () => closeGroup());
 
   const form = get('zone-form'), dialog = get('zone-dialog'), fields = form.elements;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

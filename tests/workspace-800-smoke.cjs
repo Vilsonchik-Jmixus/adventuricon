@@ -122,6 +122,13 @@ async function main() {
     await page.evaluate(id => dm.campaign({ action: 'select', id }), original);
     await expect(pinned).toHaveText(['Листы экипажа', 'Правила экипажа']);
     assert.equal(await page.evaluate(async () => (await dm.init()).state.rules.name), 'Quantum Space');
+    await app.evaluate(({ BrowserWindow }) => {
+      const master = BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().includes('panel='));
+      master.setSize(940, 680);
+    });
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(940);
+    await page.click('[data-map-group="scene"]');
+    await page.locator('#paste-map').click({ trial: true });
     assert.deepEqual(errors, []);
     console.log('PASS: campaign sites, custom rules, compact tool menus, zone drawing and activation, player isolation.');
   } finally { await app.close(); }
