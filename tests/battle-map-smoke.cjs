@@ -52,6 +52,7 @@ const { version } = require('../package.json');
     await expect(player.locator('#map-tokens [data-token]')).toHaveCount(0);
     const hidden = await inspect(player);
     assert.equal(hidden.mapCombatants.some(actor => actor.id === guard.id), false);
+    await master.click('[data-map-group="tokens"]');
     await master.click('#reveal-hidden-enemies');
     await expect(player.locator('#map-tokens [data-token]')).toHaveCount(1);
     const portrait = path.resolve('ui/assets/icon.png');
