@@ -138,8 +138,12 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     ctx.fillStyle = '#ffffff55';
     ctx.beginPath();
     for (const cell of exploredCells) {
-      const [col, row] = cell.split(',').map(Number);
-      ctx.rect(col * grid + offsetX, row * grid + offsetY, grid, grid);
+      const comma = cell.indexOf(',');
+      if (comma < 0) continue;
+      const y = Number(cell.slice(comma + 1)) * grid + offsetY;
+      if (y >= height || y + grid <= 0) continue;
+      const x = Number(cell.slice(0, comma)) * grid + offsetX;
+      if (x < width && x + grid > 0) ctx.rect(x, y, grid, grid);
     }
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';

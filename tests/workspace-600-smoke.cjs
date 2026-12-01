@@ -68,6 +68,7 @@ async function main() {
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, imagePath);
+    await page.click('[data-map-group="scene"]');
     await page.click('#import-map');
     const image = page.locator('#map-image');
     await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);

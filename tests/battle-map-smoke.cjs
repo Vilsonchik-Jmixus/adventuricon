@@ -109,6 +109,7 @@ const { version } = require('../package.json');
     await expect(measureOverlay).toBeHidden();
     const bounds = await viewport.boundingBox();
     const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+    await master.click('[data-map-group="measure"]');
     await master.click('[data-map-tool="circle"]');
     await master.mouse.click(x, y);
     await expect(measureOverlay).toBeVisible();
@@ -118,12 +119,14 @@ const { version } = require('../package.json');
     await master.keyboard.press('Escape');
     await expect(measureOverlay).toBeHidden();
     for (const [tool, suffix] of [['line', ''], ['square', ' · сторона'], ['cone', '']]) {
+      await master.click('[data-map-group="measure"]');
       await master.click(`[data-map-tool="${tool}"]`);
       await master.mouse.click(x, y);
       await expect(master.locator('#map-measure-overlay')).toHaveAttribute('data-measure', tool);
       await expect(master.locator('#map-measure-label')).toHaveText('15 фут.' + suffix);
       await master.keyboard.press('Escape');
     }
+    await master.click('[data-map-group="measure"]');
     await master.click('[data-map-tool="circle"]');
     await master.mouse.click(x, y);
     await expect(master.locator('#map-tool-apply')).toHaveText('Оставить на карте');

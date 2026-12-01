@@ -98,6 +98,7 @@ async function main() {
   await expect(master.locator('#map-tokens .token.dragging')).toHaveCount(0);
   assert.equal((await state(master)).tokens[0].col, 1);
 
+  await master.click('[data-map-group="draw"]');
   await master.click('#edit-terrain');
   await expect(master.locator('#terrain-toolbar')).toBeVisible();
   await master.click('[data-terrain-tool="wall"]');
@@ -163,6 +164,7 @@ async function main() {
   await master.locator('#map-viewport').focus();
   await master.keyboard.press('f');
   await expect(player.locator('#map-fog')).toBeVisible();
+  await master.click('[data-map-group="draw"]');
   await master.click('#edit-terrain');
   await master.click('[data-terrain-tool="pen"]');
   await master.fill('#map-pen-color', '#e7354c');
@@ -182,6 +184,7 @@ async function main() {
   const saved = JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8'));
   assert.equal(saved.boards.find(board => board.id === dungeon).tokens[0].col, 2);
   assert.equal(saved.boards.find(board => board.id === dungeon).drawings[0].color, '#e7354c');
+  await master.click('[data-map-group="draw"]');
   await master.click('#edit-terrain');
   await master.click('[data-terrain-tool="eraser"]');
   await click(master, 139, 231);

@@ -287,7 +287,11 @@
       <output id="portrait-status" role="status" hidden></output>
       <p id="import-portrait-hint" class="dialog-hint" hidden></p>
       <label>Имя<input name="name" required maxlength="120" placeholder="Например, гоблин-разведчик" autofocus></label>
-      <div class="form-row"><label id="current-hp-field" hidden>Текущие ХП<input name="hp" type="number" min="0" max="999999" disabled></label><label>Максимум ХП<input name="maxHp" type="number" min="1" max="999999" value="12" required></label></div>
+      <div class="form-row"><label id="current-hp-field" hidden><span id="current-health-label">Текущие ХП</span><input name="hp" type="number" min="0" max="999999" disabled></label><label><span id="max-health-label">Максимум ХП</span><input name="maxHp" type="number" min="1" max="999999" value="12" required></label></div>
+      <div class="form-row" id="actor-resource-fields" hidden>
+        <label><span id="current-resource-label">Ресурс</span><input name="resource" type="number" min="0" max="999999"></label>
+        <label><span id="max-resource-label">Максимум ресурса</span><input name="maxResource" type="number" min="0" max="999999"></label>
+      </div>
       <div class="form-row"><label>Сторона<select name="role" id="combatant-role"></select></label><label id="initiative-bonus-field">Бонус инициативы<input name="initiativeBonus" type="number" min="-50" max="50" value="0" required></label></div>
       <div class="movement-sound-picker">
         <label>Звук движения<select name="movementSound"></select></label>
@@ -362,7 +366,7 @@
       <p id="condition-actor"></p>
       <p class="dialog-hint">Укажи, сколько раундов осталось. В конце раунда счётчик уменьшается. Пустое поле оставляет состояние до ручного снятия.</p>
       <div id="condition-list" class="condition-list"></div>
-      <div class="form-row">
+      <div class="form-row" id="exhaustion-fields">
         <label>Истощение<select id="exhaustion-level">
           <option value="0">Нет</option><option value="1">1</option><option value="2">2</option>
           <option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
@@ -415,7 +419,7 @@
     <div class="session-actions"><button id="token-toggle-visibility" type="button" data-pixel-icon="eye"></button><button id="token-open-conditions" type="button" data-pixel-icon="spark">Состояния</button><button id="token-remove-map" type="button" data-pixel-icon="trash">Убрать с карты</button></div>
     <form id="token-map-settings">
       <div class="token-elevation-control">
-        <label>Высота, фут.<input name="elevation" type="number" min="-9999" max="9999" step="1" required></label>
+        <label><span id="token-height-label">Высота, фут.</span><input name="elevation" type="number" min="-9999" max="9999" step="1" required></label>
         <button type="button" id="token-lower" aria-label="Опустить на 5 футов">−5</button>
         <button type="button" id="token-raise" aria-label="Поднять на 5 футов">+5</button>
       </div>
@@ -449,6 +453,8 @@
   <dialog id="screen-settings-dialog" aria-labelledby="screen-settings-title">
     <div class="dialog-heading"><h2 id="screen-settings-title" data-pixel-icon="gear">Настройки</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
     <button id="open-shortcuts" class="quiet" type="button" data-pixel-icon="gear">Горячие клавиши</button>
+    <button id="open-site-settings" class="quiet" type="button" data-pixel-icon="web">Сайты</button>
+    <button id="open-rules-settings" class="quiet" type="button" data-pixel-icon="book">Правила кампании</button>
     <fieldset class="screen-theme-picker">
       <legend>Цветовая тема</legend>
       <div id="screen-themes"></div>
@@ -470,6 +476,51 @@
       <label class="checkbox-label"><input type="checkbox" data-sound-option="movement" checked> Движение токенов с Ctrl</label>
     </fieldset>
     <div class="settings-quit"><button id="quit-adventuricon" type="button" data-pixel-icon="close">Закрыть Адвентурикон</button></div>
+  </dialog>
+  <dialog id="site-settings-dialog" class="session-dialog">
+    <form id="site-settings-form">
+      <div class="dialog-heading"><h2>Сайты кампании</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <p class="dialog-hint">Вкладки открываются в «Справочнике». Листы Long Story Short остаются во вкладке «Листы».</p>
+      <label class="checkbox-label"><input type="checkbox" name="showRules"> Показать dnd.su</label>
+      <label class="checkbox-label"><input type="checkbox" name="showSheets"> Показать Long Story Short</label>
+      <div id="configured-sites"></div>
+      <button id="add-configured-site" type="button" data-pixel-icon="plus">Добавить сайт</button>
+      <button type="submit" class="primary-button">Сохранить</button>
+    </form>
+  </dialog>
+  <dialog id="rules-settings-dialog" class="session-dialog">
+    <form id="rules-settings-form">
+      <div class="dialog-heading"><h2>Правила кампании</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <label>Профиль<select name="custom"><option value="dnd">D&D 5e</option><option value="custom">Своя система</option></select></label>
+      <fieldset id="custom-rules-fields">
+        <label>Название<input name="title" maxlength="50" placeholder="Quantum Space"></label>
+        <div class="form-row">
+          <label>Единицы<input name="unit" maxlength="12" placeholder="м"></label>
+          <label>Единиц в клетке<input name="cell" type="number" min=".01" max="1000" step=".01" required></label>
+        </div>
+        <div class="form-row">
+          <label>Название здоровья<input name="health" maxlength="20" placeholder="Здоровье"></label>
+          <label>Доп. ресурс<input name="resource" maxlength="20" placeholder="Щит"></label>
+        </div>
+        <label>Состояния, по одному на строку<textarea name="conditions" rows="5" maxlength="1300" placeholder="Перегрев&#10;Разгерметизация"></textarea></label>
+      </fieldset>
+      <button type="submit" class="primary-button">Сохранить</button>
+    </form>
+  </dialog>
+  <dialog id="zone-dialog" class="session-dialog">
+    <form id="zone-form">
+      <div class="dialog-heading"><h2>Зона карты</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <label>Название<input name="title" maxlength="100" required placeholder="Шлюз"></label>
+      <label>Подсказка мастеру<textarea name="message" rows="3" maxlength="600"></textarea></label>
+      <label>Звук<select name="sound"><option value="">Без звука</option></select></label>
+      <label>Открыть дверь<select name="doorId"><option value="">Без двери</option></select></label>
+      <label class="checkbox-label"><input type="checkbox" name="once" checked> Срабатывает один раз</label>
+      <label class="checkbox-label" id="zone-rearm" hidden><input type="checkbox" name="rearm"> Взвести снова</label>
+      <div class="session-actions">
+        <button id="zone-remove" type="button" data-pixel-icon="trash">Удалить зону</button>
+        <button type="submit" class="primary-button">Сохранить зону</button>
+      </div>
+    </form>
   </dialog>
   <audio id="welcome-jingle" preload="none"></audio>
   <dialog id="campaign-dialog" class="session-dialog">
@@ -668,6 +719,9 @@
   <script src="portal-tools.js"></script>
   <script src="token-style.js"></script>
   <script src="map-tools.js"></script>
+  <script src="rules-profile.js"></script>
+  <script src="campaign-setup.js"></script>
+  <script src="map-workbench.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

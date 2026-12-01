@@ -68,6 +68,7 @@ jobs:
           node tests/workspace-600-smoke.cjs
           node tests/browser-zoom-smoke.cjs
           node tests/campaign-tools-smoke.cjs
+          node tests/workspace-800-smoke.cjs
       - name: Install native Debian packager
         if: matrix.platform == 'linux' && matrix.arch == 'arm64'
         shell: bash

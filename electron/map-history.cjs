@@ -3,6 +3,7 @@ const fields = {
   'template:add': 'templates', 'template:remove': 'templates',
   'terrain:add': 'terrain', 'terrain:edit-item': 'terrain', 'terrain:edit-portal': 'terrain', 'terrain:door': 'terrain', 'terrain:remove': 'terrain',
   'map:pin': 'notePins', 'map:unpin': 'notePins', 'fog:enabled': 'fog', 'fog:reset': 'fog',
+  'zone:save': 'zones', 'zone:remove': 'zones',
 };
 const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'rotation', 'diagonals'];
 const sameCell = (a, b) => a === b || a?.col === b?.col && a?.row === b?.row;
@@ -39,6 +40,16 @@ function rememberMapAction(action, before, after) {
     return index < 0 ? null : { field: 'drawings', index, removed: before.drawings[index] };
   }
   const field = fields[action.type];
+  if (action.type === 'token:move') {
+    const id = action.payload.id;
+    const previous = before.tokens.find(token => token.combatantId === id);
+    const current = after.tokens.find(token => token.combatantId === id);
+    const changed = !sameToken(previous, current);
+    if (!changed && before.zones === after.zones && before.terrain === after.terrain) return null;
+    return { field, changes: changed ? [{ id, previous, current }] : [],
+      ...(before.zones !== after.zones ? { zones: before.zones } : {}),
+      ...(before.terrain !== after.terrain ? { terrain: before.terrain, fog: before.fog } : {}) };
+  }
   if (field === 'tokens') {
     const changes = tokenChanges(before.tokens, after.tokens);
     return changes.length ? { field, changes } : null;
@@ -80,14 +91,20 @@ function undoMapAction(state, entry) {
   if (entry.added) previous = board.drawings.filter(stroke => stroke.id !== entry.added);
   if (entry.removed) previous = board.drawings.toSpliced(entry.index, 0, entry.removed);
   if (entry.field === 'tokens') {
-    const ids = new Set(state.battles.flatMap(battle => battle.combatants.map(actor => actor.id)));
-    previous = restoreTokens(board.tokens, entry.changes, ids);
+    previous = board.tokens;
+    if (entry.changes.length) {
+      const ids = new Set(state.battles.flatMap(battle => battle.combatants.map(actor => actor.id)));
+      previous = restoreTokens(board.tokens, entry.changes, ids);
+    }
   }
   if (entry.field === 'notePins') previous = previous.filter(pin => state.story.notes.some(note => note.id === pin.noteId));
   if (entry.field === 'terrain') previous = previous.filter(item => item.kind !== 'portal' || state.boards.some(map => map.id === item.targetMapId));
   if (entry.field === 'map') previous = { ...board.map, ...previous };
   return { ...state, revision: state.revision + 1,
-    boards: state.boards.map(item => item === board ? { ...item, [entry.field]: previous, fog: entry.fog ?? (entry.field === 'fog' ? previous : item.fog) } : item) };
+    boards: state.boards.map(item => item === board ? { ...item, [entry.field]: previous,
+      terrain: entry.terrain ?? (entry.field === 'terrain' ? previous : item.terrain),
+      zones: entry.zones ?? (entry.field === 'zones' ? previous : item.zones),
+      fog: entry.fog ?? (entry.field === 'fog' ? previous : item.fog) } : item) };
 }
 
 module.exports = { rememberMapAction, rememberTravel, undoMapAction };

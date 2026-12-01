@@ -3,6 +3,9 @@ const { roleOf, effectsFor, MANUAL_IDS, revealsFog } = require('./combat-rules.c
 const { blockingWalls, validCell, routeBlocked, distanceToSegment, visibleCells, footprintsOverlap } = require('../ui/map-geometry.js');
 const { moveSound, ambientIds } = require('../ui/sound-library.js');
 const TokenStyle = require('../ui/token-style.js');
+const RulesProfile = require('../ui/rules-profile.js');
+const { normalizeSites } = require('./reference.cjs');
+const { readZone, zoneEntries } = require('./zones.cjs');
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const finite = (n, fallback) => Number.isFinite(Number(n)) ? Number(n) : fallback;
 const text = (v, max = 120) => String(v ?? '').trim().slice(0, max);
@@ -22,7 +25,7 @@ function newBattle(title = 'Первый бой') {
 }
 function newBoard(title = 'Первая карта', demo = false) {
   return {
-    id: randomUUID(), title, tokens: [], terrain: [], drawings: [], templates: [], notePins: [], fog: newFog(),
+    id: randomUUID(), title, tokens: [], terrain: [], zones: [], drawings: [], templates: [], notePins: [], fog: newFog(),
     map: { image: null, demo, grid: 64, offsetX: 0, offsetY: 0, opacity: 0.3, color: '#d8e6e0', visible: true, zoom: 1 }
   };
 }
@@ -32,7 +35,7 @@ function initialState() {
     schema: 2, revision: 0, battles: [battle], boards: [board],
     activeBattleId: battle.id, activeMapId: board.id, gallery: [], bookmarks: [], library: [], story: newStory(), scenes: [], journal: newJournal(),
     music: { folders: ['Общее', 'Бой', 'Атмосфера'], tracks: [], current: null, playing: false, volume: 0.55, loop: true },
-    layout: restoreLayout()
+    layout: restoreLayout(), rules: RulesProfile.defaults, rulesSaved: null, sites: normalizeSites()
   };
 }
 function migrateState(saved) {
@@ -43,13 +46,16 @@ function migrateState(saved) {
         !saved.boards.some(board => board.id === saved.activeMapId)) {
       throw new Error('Бои или карты повреждены');
     }
-    return { ...saved, layout: restoreLayout(saved.layout), battles: saved.battles.map(restoreRound), bookmarks: Array.isArray(saved.bookmarks) ? saved.bookmarks : [],
+    return { ...saved, layout: restoreLayout(saved.layout), rules: RulesProfile.normalize(saved.rules), sites: normalizeSites(saved.sites),
+      rulesSaved: saved.rulesSaved?.custom ? RulesProfile.normalize(saved.rulesSaved) : null,
+      battles: saved.battles.map(restoreRound), bookmarks: Array.isArray(saved.bookmarks) ? saved.bookmarks : [],
       library: Array.isArray(saved.library) ? saved.library : [],
       story: { ...newStory(), ...saved.story },
       journal: Array.isArray(saved.journal?.sessions) ? saved.journal : newJournal(),
       scenes: Array.isArray(saved.scenes) ? saved.scenes : [],
       boards: saved.boards.map(board => ({ terrain: [], drawings: [], notePins: [], fog: newFog(), ...board,
-        templates: Array.isArray(board.templates) ? board.templates : [] })) };
+        templates: Array.isArray(board.templates) ? board.templates : [],
+        zones: Array.isArray(board.zones) ? board.zones.slice(0, 100).map(readZone).filter(Boolean) : [] })) };
   }
   if (saved.schema !== 1 || !Array.isArray(saved.combatants) || !Array.isArray(saved.tokens) || !saved.map) {
     throw new Error('Неверный формат сохранения');
@@ -59,7 +65,8 @@ function migrateState(saved) {
     combatants, round: round ?? 1, turn: turn ?? null, history: history ?? [] });
   const board = { ...newBoard('Текущая карта'), map, tokens };
   return {
-    ...base, schema: 2, layout: restoreLayout(base.layout), gallery: gallery ?? [], bookmarks: [], library: [], story: newStory(), scenes: [], journal: newJournal(),
+    ...base, schema: 2, layout: restoreLayout(base.layout), rules: RulesProfile.defaults, rulesSaved: null, sites: normalizeSites(),
+    gallery: gallery ?? [], bookmarks: [], library: [], story: newStory(), scenes: [], journal: newJournal(),
     battles: [battle], boards: [board], activeBattleId: battle.id, activeMapId: board.id
   };
 }
@@ -81,9 +88,12 @@ function restoreRound(battle) {
   return { ...battle, acted: current > 0 ? ordered.slice(0, current).map(c => c.id) : [], manualOrder: null };
 }
 const actorViews = new WeakMap();
-function describe(c) {
-  if (!actorViews.has(c)) actorViews.set(c, { ...c, role: roleOf(c.role), initiativeBonus: c.initiativeBonus ?? 0, effects: effectsFor(c) });
-  return actorViews.get(c);
+function describe(c, rules) {
+  const cached = actorViews.get(c);
+  if (cached?.rules === rules) return cached.view;
+  const view = { ...c, role: roleOf(c.role), initiativeBonus: c.initiativeBonus ?? 0, effects: effectsFor(c, rules) };
+  actorViews.set(c, { rules, view });
+  return view;
 }
 let lastView, lastViewState;
 const sameEntries = (first, second) => first?.length === second.length && second.every((entry, index) => entry === first[index]);
@@ -99,14 +109,15 @@ function activeView(state) {
   const board = state.boards.find(entry => entry.id === state.activeMapId);
   const previousBattle = lastViewState?.battles.find(entry => entry.id === battle.id);
   const previousBoard = lastViewState?.boards.find(entry => entry.id === board.id);
-  const rosterChanged = previousBattle?.combatants !== battle.combatants || lastView?.activeBattleId !== battle.id;
-  const mapActorsChanged = lastViewState?.battles !== state.battles || lastView?.activeMapId !== board.id ||
+  const rulesChanged = lastViewState?.rules !== state.rules;
+  const rosterChanged = rulesChanged || previousBattle?.combatants !== battle.combatants || lastView?.activeBattleId !== battle.id;
+  const mapActorsChanged = rulesChanged || lastViewState?.battles !== state.battles || lastView?.activeMapId !== board.id ||
     (previousBoard?.tokens !== board.tokens && !sameEntries(previousBoard?.tokens.map(token => token.combatantId),
       board.tokens.map(token => token.combatantId)));
   let mapCombatants = lastView?.mapCombatants, visionOrigins = lastView?.visionOrigins;
   if (mapActorsChanged) {
     const placed = new Set(board.tokens.map(token => token.combatantId));
-    const actors = state.battles.flatMap(entry => entry.combatants.filter(c => placed.has(c.id)).map(describe));
+    const actors = state.battles.flatMap(entry => entry.combatants.filter(c => placed.has(c.id)).map(c => describe(c, state.rules)));
     if (!sameEntries(mapCombatants, actors)) mapCombatants = actors;
   }
   if (mapActorsChanged || previousBoard?.tokens !== board.tokens &&
@@ -121,7 +132,8 @@ function activeView(state) {
     activeBattleId: battle.id, activeMapId: board.id, scenes: state.scenes, notePins: board.notePins,
     battleChoices: choicesFor(state.battles, lastViewState?.battles, lastView?.battleChoices, true),
     mapChoices: choicesFor(state.boards, lastViewState?.boards, lastView?.mapChoices),
-    combatants: rosterChanged ? battle.combatants.map(describe) : lastView.combatants,
+    rules: state.rules, rulesSaved: state.rulesSaved, sites: state.sites, zones: board.zones,
+    combatants: rosterChanged ? battle.combatants.map(c => describe(c, state.rules)) : lastView.combatants,
     order: sameEntries(lastView?.order, nextOrder) ? lastView.order : nextOrder,
     manualOrder: !!battle.manualOrder,
     round: battle.round, turn: battle.turn, acted: battle.acted, history: battle.history, roundEvents: battle.events, journal: state.journal,
@@ -170,7 +182,14 @@ function characterFields(p) {
   return { name: text(p.name) || 'Безымянный', image: text(p.image, 100) || null,
     maxHp: clamp(Math.round(finite(p.maxHp, 10)), 1, 999999), role: roleOf(p.role),
     initiativeBonus: initiativeBonus(p.initiativeBonus), movementSound: moveSound(p.movementSound),
-    tokenSize: TokenStyle.size(p.tokenSize), tokenFrame: TokenStyle.frame(p.tokenFrame)[0], visionFeet: TokenStyle.vision(p.visionFeet) };
+    tokenSize: TokenStyle.size(p.tokenSize), tokenFrame: TokenStyle.frame(p.tokenFrame)[0], visionFeet: TokenStyle.vision(p.visionFeet),
+    ...resourceFields(p) };
+}
+function resourceFields(payload, actor = {}) {
+  if (!Object.hasOwn(payload, 'maxResource') && !Object.hasOwn(payload, 'resource')) return {};
+  const maxResource = clamp(Math.round(finite(payload.maxResource, actor.maxResource ?? 0)), 0, 999999);
+  const resource = clamp(Math.round(finite(payload.resource, actor.resource ?? maxResource)), 0, maxResource);
+  return { maxResource, resource };
 }
 function newCombatant(fields, hp = fields.maxHp) {
   return { ...fields, id: randomUUID(), hp, initiative: null, conditions: [], exhaustion: 0 };
@@ -304,7 +323,7 @@ function replaceActive(entries, id, copy) {
 function copyForAction(state, type, p) {
   // Structural operations that touch several saved encounters still make a full transactional copy.
   const s = { ...state };
-  if (type.startsWith('journal:')) return s;
+  if (/^(journal:|workspace:)/.test(type)) return s;
   if (/^(combat:|combatant:)/.test(type) && type !== 'combatant:remove') {
     s.battles = replaceActive(state.battles, state.activeBattleId, battle => {
       const copy = { ...battle };
@@ -328,7 +347,7 @@ function copyForAction(state, type, p) {
       ? replaceActive(state.scenes, p.id, scene => ({ ...scene })) : [...state.scenes];
     return s;
   }
-  if (/^(token:|template:|terrain:|fog:|map:(draw|erase|pin|unpin|settings|image|save)$)/.test(type)) {
+  if (/^(token:|template:|terrain:|zone:|fog:|map:(draw|erase|pin|unpin|settings|image|save)$)/.test(type)) {
     s.boards = replaceActive(state.boards, state.activeMapId, board => {
       const copy = { ...board };
       if (type === 'token:move' || type === 'token:settings') copy.tokens = board.tokens.map(token => token.combatantId === p.id ? { ...token } : token);
@@ -362,10 +381,10 @@ function copyForAction(state, type, p) {
     s.layout = { ...state.layout, windows: { ...state.layout.windows }, preparation: { ...preparationSizes, ...state.layout.preparation } };
     return s;
   }
-  const { journal, ...rest } = state;
-  return { ...structuredClone(rest), journal };
+  const { journal, rules, rulesSaved, sites, ...rest } = state;
+  return { ...structuredClone(rest), journal, rules, rulesSaved, sites };
 }
-function reducer(state, action) {
+function reducer(state, action, changes) {
   const p = action.payload || {};
   const s = copyForAction(state, action.type, p);
   const battle = s.battles.find(entry => entry.id === s.activeBattleId);
@@ -375,10 +394,17 @@ function reducer(state, action) {
     throw new Error('Бой переключился. Открой действие заново.');
   }
   if (p.expectedMapId && p.expectedMapId !== board.id &&
-      /^(token:|template:|terrain:|fog:|map:(draw|erase|image|settings|save|duplicate|pin|unpin)|library:deploy)/.test(action.type)) {
+      /^(token:|template:|terrain:|zone:|fog:|map:(draw|erase|image|settings|save|duplicate|pin|unpin)|library:deploy)/.test(action.type)) {
     throw new Error('Карта переключилась. Открой действие заново.');
   }
   switch (action.type) {
+    case 'workspace:rules':
+      s.rules = RulesProfile.normalize(p);
+      if (s.rules.custom) s.rulesSaved = s.rules;
+      break;
+    case 'workspace:sites':
+      s.sites = normalizeSites(p);
+      break;
     case 'battle:create': {
       const next = newBattle(text(p.title) || 'Новый бой');
       s.battles.push(next);
@@ -436,7 +462,8 @@ function reducer(state, action) {
       break;
     case 'map:duplicate': {
       const next = { ...newBoard(text(p.title) || (board.title + ' · копия')), map: { ...board.map },
-        terrain: structuredClone(board.terrain), drawings: structuredClone(board.drawings), templates: structuredClone(board.templates),
+        terrain: structuredClone(board.terrain), zones: board.zones.map(zone => ({ ...zone, fired: false })),
+        drawings: structuredClone(board.drawings), templates: structuredClone(board.templates),
         notePins: structuredClone(board.notePins), fog: newFog(board.fog.enabled) };
       s.boards.push(next);
       s.activeMapId = next.id;
@@ -543,7 +570,7 @@ function reducer(state, action) {
         tokenFrame: TokenStyle.frame(p.tokenFrame ?? c.tokenFrame)[0],
         visionFeet: TokenStyle.vision(p.visionFeet ?? c.visionFeet),
         initiativeBonus: bonus, role: 'role' in p ? roleOf(p.role) : roleOf(c.role),
-        hp, maxHp
+        hp, maxHp, ...resourceFields(p, c)
       });
       break;
     }
@@ -572,9 +599,14 @@ function reducer(state, action) {
     case 'combatant:conditions': {
       const c = battle.combatants.find(c => c.id === p.id);
       if (!c) throw new Error('Участник уже удалён');
-      c.conditions = [...new Set(Array.isArray(p.conditions) ? p.conditions.filter(id => MANUAL_IDS.has(id)) : [])];
-      c.exhaustion = clamp(Math.round(finite(p.exhaustion, 0)), 0, 6);
-      c.durations = conditionDurations(c, Object.hasOwn(p, 'durations') ? p.durations : c.durations);
+      const manual = s.rules.custom ? new Set(s.rules.conditions.map(entry => entry.id)) : MANUAL_IDS;
+      const untouched = (c.conditions ?? []).filter(id => !manual.has(id));
+      const requested = Array.isArray(p.conditions) ? p.conditions.filter(id => manual.has(id)) : [];
+      c.conditions = [...new Set([...untouched, ...requested])];
+      if (!s.rules.custom) c.exhaustion = clamp(Math.round(finite(p.exhaustion, 0)), 0, 6);
+      const retain = Object.fromEntries([...untouched, ...(s.rules.custom ? ['exhaustion'] : [])]
+        .map(id => [id, c.durations?.[id]]));
+      c.durations = conditionDurations(c, { ...(p.durations ?? c.durations), ...retain });
       break;
     }
     case 'combat:roll-initiative': {
@@ -740,10 +772,34 @@ function reducer(state, action) {
         const col = cellIndex(finite(p.col, t.col)), row = cellIndex(finite(p.row, t.row));
         const size = tokenSizeFor(s, p.id);
         if (!canMoveToken(board, t, col, row, p.waypoints, size)) throw new Error('Проход перекрыт');
+        const triggered = zoneEntries(board, t, { col, row }, p.waypoints ?? [], size);
+        if (triggered.length) {
+          const once = new Set(triggered.filter(zone => zone.once).map(zone => zone.id));
+          const doors = new Set(triggered.map(zone => zone.doorId).filter(Boolean));
+          if (once.size) board.zones = board.zones.map(zone => once.has(zone.id) ? { ...zone, fired: true } : zone);
+          if (doors.size) board.terrain = board.terrain.map(item =>
+            item.kind === 'door' && !item.open && doors.has(item.id) ? { ...item, open: true } : item);
+          if (changes) changes.zones = triggered;
+        }
         Object.assign(t, { col, row });
       }
       break;
     }
+    case 'zone:save': {
+      const previous = p.id ? board.zones.find(zone => zone.id === p.id) : null;
+      if (p.id && !previous) throw new Error('Зона уже удалена');
+      if (!previous && board.zones.length >= 100) throw new Error('На карте уже 100 зон');
+      const zone = readZone({ ...p, id: previous?.id, fired: previous?.fired && p.rearm !== true });
+      if (!zone) throw new Error('Область слишком маленькая');
+      if (zone.doorId && !board.terrain.some(item => item.kind === 'door' && item.id === zone.doorId)) {
+        throw new Error('Дверь этой зоны не найдена на карте');
+      }
+      board.zones = previous ? replaceActive(board.zones, previous.id, () => zone) : [...board.zones, zone];
+      break;
+    }
+    case 'zone:remove':
+      board.zones = board.zones.filter(zone => zone.id !== p.id);
+      break;
     case 'token:visibility': {
       const ids = new Set(Array.isArray(p.ids) ? p.ids : [p.id]);
       board.tokens = board.tokens.map(token => ids.has(token.combatantId) && Boolean(token.hidden) !== p.hidden

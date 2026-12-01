@@ -48,6 +48,7 @@ const path = require('node:path');
     await action('token:add', { id: actor, col: 3, row: 4 });
     const target = (await action('map:create', { title: 'Подвал', fog: true })).activeMapId;
     await action('map:select', { id: source });
+    await page.click('[data-map-group="draw"]');
     await page.click('#edit-terrain');
     await page.click('#create-map-portal');
     await page.fill('#map-portal-editor [name=name]', 'Лестница');

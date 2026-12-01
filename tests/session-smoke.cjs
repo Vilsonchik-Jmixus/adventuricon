@@ -49,6 +49,7 @@ async function main() {
   await expect.poll(async () => (await state(master)).tokens[0].col).toBe(1);
   await expect(master.locator('#movement-ruler')).toBeHidden();
 
+  await master.click('[data-map-group="draw"]');
   await master.click('#edit-terrain');
   await master.click('#pin-map-note');
   await master.locator('#map-note-form [type=submit]').click();

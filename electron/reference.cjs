@@ -35,4 +35,14 @@ function searchUrl(value, rulesOnly) {
   url.searchParams.set('kl', 'ru-ru');
   return url.href;
 }
-module.exports = { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl };
+function normalizeSites(value) {
+  const sites = [];
+  for (const entry of (Array.isArray(value?.sites) ? value.sites.slice(0, 8) : [])) {
+    const url = safeUrl(entry?.url);
+    if (!url || sites.some(site => site.url === url)) continue;
+    const title = typeof entry.title === 'string' ? entry.title.trim().slice(0, 50) : '';
+    sites.push({ title: title || new URL(url).hostname, url });
+  }
+  return { showRules: value?.showRules !== false, showSheets: value?.showSheets !== false, sites };
+}
+module.exports = { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl, normalizeSites };

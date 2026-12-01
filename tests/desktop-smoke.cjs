@@ -177,6 +177,7 @@ let application;
   await page.click('#text-dialog-submit');
   await expect(page.locator('#map-select option:checked')).toHaveText('Мельница');
   await expect(artWindow.locator('.token')).toHaveCount(0);
+  await page.click('[data-map-group="scene"]');
   await page.click('#paste-map');
   await expect(artWindow.locator('#map-image')).toHaveAttribute('src', /^dm:\/\/app\/assets\//);
   const otherImage = await artWindow.locator('#map-image').getAttribute('src');

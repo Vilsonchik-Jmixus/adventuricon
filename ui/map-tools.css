@@ -9,13 +9,43 @@
   font-size: 11px;
 }
 #map-quick-tools button { min-height: 25px; padding: 3px 7px; }
-#map-quick-tools button[aria-pressed="true"] { color: var(--text); background: var(--wood-light); border-color: var(--mint); }
-#map-quick-tools [data-map-tool]::before { margin-right: .3em; color: var(--mint); }
-#map-quick-tools [data-map-tool="line"]::before { content: '↔'; }
-#map-quick-tools [data-map-tool="circle"]::before { content: '○'; }
-#map-quick-tools [data-map-tool="square"]::before { content: '□'; }
-#map-quick-tools [data-map-tool="cone"]::before { content: '◁'; }
+:is(#map-quick-tools, .map-workbench-menu) button[aria-pressed="true"] { color: var(--text); background: var(--wood-light); border-color: var(--mint); }
+.map-measure-group [data-map-tool]::before { margin-right: .3em; color: var(--mint); }
+.map-measure-group [data-map-tool="line"]::before { content: '↔'; }
+.map-measure-group [data-map-tool="circle"]::before { content: '○'; }
+.map-measure-group [data-map-tool="square"]::before { content: '□'; }
+.map-measure-group [data-map-tool="cone"]::before { content: '◁'; }
+#map-quick-tools[hidden], .map-workbench-menu[hidden] { display: none; }
 .map-measure-group { display: flex; flex-wrap: wrap; gap: 3px; }
+#map-workbench { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+#map-workbench > div { position: relative; }
+#map-workbench [data-map-group] { min-height: 26px; padding: 3px 7px; white-space: nowrap; }
+#map-workbench [data-map-group]::after { content: '⌄'; color: var(--muted); margin-left: .4em; }
+#map-workbench [aria-expanded="true"] { border-color: var(--mint); background: var(--wood-light); }
+.map-workbench-menu {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0;
+  width: max-content; min-width: 100%; max-width: min(230px, 85vw);
+  padding: 4px; display: grid; gap: 3px; background: var(--panel);
+  border: 1px solid var(--line); box-shadow: 0 7px 16px #0005;
+  animation: map-menu-in 110ms ease-out;
+}
+#map-workbench > div:last-child .map-workbench-menu { left: auto; right: 0; }
+.map-workbench-menu button { text-align: left; min-height: 28px; }
+.map-workbench-menu .map-measure-group { display: grid; }
+#zone-hint { padding: 5px 8px; color: var(--muted); background: var(--panel); font-size: 11px; }
+#map-zones { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; pointer-events: none; }
+#map-zones[hidden] { display: none; }
+#map-zones rect { fill: #be945330; stroke: #edbe79; stroke-width: 2; stroke-dasharray: 6 3; vector-effect: non-scaling-stroke; }
+#map-zones rect.fired { opacity: .63; }
+#map-zones[data-mode="select"] rect { pointer-events: all; cursor: pointer; }
+#map-zones rect:is(:hover, :focus-visible) { fill: #e4b75055; stroke: #ffeea4; }
+#map-zones rect.zone-draft { stroke: #a7dce9; fill: #5daebe33; }
+.editing-map-zones { touch-action: none; }
+.editing-map-zones :is(.token, [data-door-id], [data-note-pin], [data-portal-id]) { pointer-events: none !important; }
+.site-setting-row { border: 1px solid var(--line); padding: 6px; margin-block: 4px; display: grid; gap: 5px; }
+.combat-resource { margin: 3px 6px; font-size: 11px; }
+@keyframes map-menu-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+[data-reduced-motion] .map-workbench-menu { animation: none; }
 #map-tool-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex-basis: 100%; }
 #map-tool-hint { flex: 1; min-width: min(160px, 100%); color: var(--muted); }
 #map-tool-apply { border-color: var(--mint); }
@@ -141,6 +171,9 @@ body.player-map .map-gold-frame { display: none; }
 }
 .token.active-turn { --turn-ring: #ff5058; }
 .token.next-turn { --turn-ring: #33a9ff; }
+body:not(.player-map) .token.active-turn .token-face::after { animation: map-turn-in 180ms ease-out; }
+@keyframes map-turn-in { from { opacity: .35; } to { opacity: 1; } }
+[data-reduced-motion] body:not(.player-map) .token.active-turn .token-face::after { animation: none; }
 .token.active-turn .token-body { box-shadow: none; }
 #end-combat { font-size: 11px; padding: 4px 6px; }
 .token {

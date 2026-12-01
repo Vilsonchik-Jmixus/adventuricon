@@ -12,12 +12,12 @@ function measurementPath(kind, { x, y, angle, feet, end }, grid) {
   return `M ${x} ${y} L ${end ? `${end.x} ${end.y}` : point(angle)}`;
 }
 
-function createMapTemplates({ readOnly, openMenu }) {
+function createMapTemplates({ readOnly, openMenu, formatDistance = feet => feet + ' фут.' }) {
   const layer = document.createElementNS(measurementSvg, 'svg');
   layer.id = 'map-templates';
   if (readOnly) layer.setAttribute('aria-hidden', 'true');
   document.getElementById('map-world').append(layer);
-  let entries, grid, viewBox, selected;
+  let entries, grid, rules, viewBox, selected;
   function select(id) {
     selected = id;
     for (const group of layer.children) group.classList.toggle('selected', group.dataset.mapTemplate === id);
@@ -39,12 +39,13 @@ function createMapTemplates({ readOnly, openMenu }) {
     layer.oncontextmenu = open;
     layer.onkeydown = event => { if (event.key === 'Enter' || event.key === 'Delete') open(event); };
   }
-  function render(templates, nextGrid, { width, height, zoom }) {
+  function render(templates, nextGrid, { width, height, zoom }, nextRules) {
     const bounds = `0 0 ${width / zoom} ${height / zoom}`;
     if (viewBox !== bounds) { viewBox = bounds; layer.setAttribute('viewBox', bounds); }
-    if (entries === templates && grid === nextGrid) return;
+    if (entries === templates && grid === nextGrid && rules === nextRules) return;
     entries = templates;
     grid = nextGrid;
+    rules = nextRules;
     layer.replaceChildren(...templates.map(template => {
       const group = document.createElementNS(measurementSvg, 'g');
       const shape = document.createElementNS(measurementSvg, 'path');
@@ -61,7 +62,7 @@ function createMapTemplates({ readOnly, openMenu }) {
         marker.setAttribute('r', Math.max(7, Math.min(25, grid / 5)));
         marker.setAttribute('tabindex', '0');
         marker.setAttribute('role', 'button');
-        marker.setAttribute('aria-label', `${measurementNames[template.kind]} · ${template.feet} фут. · Действия шаблона`);
+        marker.setAttribute('aria-label', `${measurementNames[template.kind]} · ${formatDistance(template.feet)} · Действия шаблона`);
         const title = document.createElementNS(measurementSvg, 'title');
         title.textContent = marker.getAttribute('aria-label');
         marker.append(title);
@@ -73,7 +74,7 @@ function createMapTemplates({ readOnly, openMenu }) {
   return { render, select };
 }
 
-function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, context }) {
+function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, context, formatDistance = feet => feet + ' фут.' }) {
   const bar = document.createElement('div');
   bar.id = 'map-quick-tools';
   bar.innerHTML = `<div class="map-measure-group" role="group" aria-label="Измерение на карте">
@@ -98,6 +99,8 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
   label.hidden = true;
   world.append(overlay, label);
   const controls = bar.querySelector('#map-tool-controls');
+  const group = bar.querySelector('.map-measure-group');
+  const measureButtons = group.querySelectorAll('[data-map-tool]');
   const hint = bar.querySelector('#map-tool-hint');
   const apply = bar.querySelector('#map-tool-apply');
   let mode, draft, measure, drag, selectedContext, frame = 0;
@@ -134,7 +137,7 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     overlay.setAttribute('viewBox', `0 0 ${width / zoom} ${height / zoom}`);
     overlay.dataset.measure = mode;
     path.setAttribute('d', measurementPath(mode, measure, grid));
-    label.value = `${measure.ruleFeet ?? feet} фут.${mode === 'circle' ? ' · радиус' : mode === 'square' ? ' · сторона' : ''}`;
+    label.value = `${formatDistance(measure.ruleFeet ?? feet)}${mode === 'circle' ? ' · радиус' : mode === 'square' ? ' · сторона' : ''}`;
     label.style.left = x * zoom + 'px';
     label.style.top = y * zoom + 'px';
   }
@@ -146,8 +149,9 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     const restoreGrid = Boolean(draft);
     mode = draft = measure = drag = null;
     controls.hidden = true;
+    bar.hidden = true;
     viewport.classList.remove('using-map-tool');
-    for (const button of bar.querySelectorAll('[data-map-tool]')) button.setAttribute('aria-pressed', 'false');
+    for (const button of measureButtons) button.setAttribute('aria-pressed', 'false');
     if (restoreGrid) {
       const { map } = getState(), { zoom } = getLayout();
       world.style.setProperty('--grid-size', map.grid * zoom + 'px');
@@ -167,9 +171,10 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     selectedContext = context();
     draft = gridSettings;
     controls.hidden = false;
+    bar.hidden = false;
     hint.value = 'Поставь или протяни область · Колесо меняет размер · Esc закрывает';
     viewport.classList.add('using-map-tool');
-    for (const button of bar.querySelectorAll('[data-map-tool]')) {
+    for (const button of measureButtons) {
       button.setAttribute('aria-pressed', String(button.dataset.mapTool === mode));
     }
     render();
@@ -187,7 +192,8 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
       if (response?.ok && selectedContext === target) close();
     } finally { apply.disabled = false; }
   };
-  for (const button of bar.querySelectorAll('[data-map-tool]')) button.setAttribute('aria-pressed', 'false');
+  for (const button of measureButtons) button.setAttribute('aria-pressed', 'false');
+  bar.hidden = true;
   function pointerDown(event) {
     if (!mode || event.button !== 0) return false;
     event.preventDefault();
@@ -242,5 +248,5 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     queueRender();
     return true;
   }
-  return { bar, render, close, select, pointerDown, wheel, active: () => Boolean(mode) };
+  return { bar, group, render, close, select, pointerDown, wheel, active: () => Boolean(mode) };
 }

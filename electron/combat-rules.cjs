@@ -27,11 +27,11 @@ const MANUAL_IDS = new Set(CONDITIONS.filter(item => item.id !== 'exhaustion').m
 const roleOf = value => Object.hasOwn(ROLES, value) ? value : 'enemy';
 const mayShareHp = actor => roleOf(actor.role) !== 'enemy';
 const revealsFog = actor => mayShareHp(actor) && actor.hp > 0;
-function effectsFor(actor) {
+function effectsFor(actor, profile) {
   const active = new Set(actor.conditions ?? []);
-  if (actor.hp === 0) active.add('unconscious');
-  if (actor.exhaustion > 0) active.add('exhaustion');
-  return CONDITIONS.filter(({ id }) => active.has(id)).map(({ id, name, badge }) => ({
+  if (!profile?.custom && actor.hp === 0) active.add('unconscious');
+  if (!profile?.custom && actor.exhaustion > 0) active.add('exhaustion');
+  return (profile?.custom ? profile.conditions : CONDITIONS).filter(({ id }) => active.has(id)).map(({ id, name, badge }) => ({
     id, name: id === 'exhaustion' ? `${name} · ${actor.exhaustion}` : name,
     badge: id === 'exhaustion' ? `${badge} ${actor.exhaustion}` : badge,
     ...(actor.durations?.[id] > 0 ? { rounds: actor.durations[id] } : {})
