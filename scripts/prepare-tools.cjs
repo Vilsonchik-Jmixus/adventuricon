@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
 const ytDlpVersion = '2026.11.23';
 const ffmpegRelease = 'autobuild-2026-11-20-12-40';
 const ffmpegArchive = 'ffmpeg-n9.0.2-61-gd59078794d-win64-lgpl-shared-9.0.zip';
@@ -14,12 +15,22 @@ const ytDlpAssets = {
   'linux-arm64': 'yt-dlp_linux_aarch64',
 };
 async function get(url) {
-  const response = await fetch(url, {
-    headers: { 'User-Agent': 'DM-Screen-Build' },
-    signal: AbortSignal.timeout(180_000)
-  });
-  if (!response.ok) throw new Error(`${response.status} ${url}`);
-  return response;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const request = new URL(url);
+      if (attempt) request.searchParams.set('retry', String(Date.now()));
+      const response = await fetch(request, {
+        headers: { 'User-Agent': 'DM-Screen-Build' },
+        signal: AbortSignal.timeout(180_000)
+      });
+      if (response.ok) return response;
+      await response.body?.cancel();
+      throw new Error(`${response.status} ${url}`);
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      await delay(1000 * (attempt + 1));
+    }
+  }
 }
 async function prepareYtDlp(dir) {
   const platform = `${process.platform}-${process.arch}`;
@@ -56,13 +67,14 @@ async function prepareFfmpeg(dir) {
     if (!matches(bytes)) throw new Error('Контрольная сумма FFmpeg не совпала');
     await fs.writeFile(archive, bytes);
   }
-  const members = execFileSync('tar.exe', ['-tf', archive], { encoding: 'utf8' }).split(/\r?\n/);
+  const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  const members = execFileSync(tar, ['-tf', archive], { encoding: 'utf8' }).split(/\r?\n/);
   const files = members.filter(name =>
     /^[\w.-]+\/(?:bin\/(?:ffmpeg\.exe|[\w-]+\.dll)|(?:LICENSE|COPYING|README)[\w.-]*)$/i.test(name));
   if (!files.some(name => name.endsWith('/ffmpeg.exe')) || !files.some(name => name.endsWith('.dll'))) {
     throw new Error('В архиве отсутствует FFmpeg или его библиотеки');
   }
-  execFileSync('tar.exe', ['-xf', archive, '-C', staging, ...files], { windowsHide: true });
+  execFileSync(tar, ['-xf', archive, '-C', staging, ...files], { windowsHide: true });
   const target = path.join(dir, 'ffmpeg');
   await fs.mkdir(target, { recursive: true });
   for (const member of files) await fs.copyFile(path.join(staging, member), path.join(target, path.basename(member)));

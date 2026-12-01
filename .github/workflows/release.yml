@@ -52,13 +52,7 @@ jobs:
       - name: Verify combat and map logic
         run: npm test
       - name: Prepare verified media tools
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if npm run tools; then exit 0; fi
-            if [[ "$attempt" == 3 ]]; then exit 1; fi
-            sleep "$((attempt * 6))"
-          done
+        run: npm run tools
       - name: Verify Windows desktop interaction and persistence
         if: runner.os == 'Windows'
         run: node tests/desktop-smoke.cjs
