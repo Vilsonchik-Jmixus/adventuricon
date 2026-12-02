@@ -10,11 +10,6 @@
 }
 #map-quick-tools button { min-height: 25px; padding: 3px 7px; }
 :is(#map-quick-tools, .map-workbench-menu) button[aria-pressed="true"] { color: var(--text); background: var(--wood-light); border-color: var(--mint); }
-.map-measure-group [data-map-tool]::before { margin-right: .3em; color: var(--mint); }
-.map-measure-group [data-map-tool="line"]::before { content: '↔'; }
-.map-measure-group [data-map-tool="circle"]::before { content: '○'; }
-.map-measure-group [data-map-tool="square"]::before { content: '□'; }
-.map-measure-group [data-map-tool="cone"]::before { content: '◁'; }
 #map-quick-tools[hidden], .map-workbench-menu[hidden] { display: none; }
 .map-measure-group { display: flex; flex-wrap: wrap; gap: 3px; }
 #map-workbench { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }

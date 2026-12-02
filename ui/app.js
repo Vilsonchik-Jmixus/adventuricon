@@ -48,6 +48,14 @@ function openDialog(id) {
   syncRemoteBounds();
 }
 function closeDialog(dialog) { dialog.close(); syncRemoteBounds(); }
+function openReleaseLog() {
+  const welcome = $('welcome-dialog');
+  if (welcome.open) closeDialog(welcome);
+  const art = $('release-log-art');
+  if (!art.hasAttribute('src')) art.src = 'assets/welcome-cartographer.webp';
+  openDialog('release-log-dialog');
+}
+$('open-release-log').onclick = $('welcome-release-log').onclick = openReleaseLog;
 const textField = target => target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]');
 function imageDraft(dialog, { choose, paste, remove, status, preview, limit = 1 }) {
   let assets = [], request = 0, busy = false;
@@ -182,19 +190,26 @@ function rollText(c) {
   if (!roll) return '';
   return `d20 ${roll.die} ${roll.bonus >= 0 ? '+' : '−'} ${Math.abs(roll.bonus)} = ${c.initiative}`;
 }
+const combatCardCache = new WeakMap();
 function combatCard(c, placed, index, count, acted) {
-  const { health, resource } = state.rules;
+  const rules = state.rules;
+  const active = state.turn === c.id, completed = acted.has(c.id);
+  const first = index === 0, last = index + 1 === count;
+  const cached = combatCardCache.get(c);
+  if (cached && cached.campaignId === campaignId && cached.rules === rules && cached.placed === placed &&
+      cached.active === active && cached.completed === completed && cached.first === first && cached.last === last) return cached.html;
+  const { health, resource } = rules;
   const healthLabel = escapeHTML(health);
   const bonus = c.role !== 'enemy' && c.initiativeBonus !== 0 ? `Иниц. ${c.initiativeBonus > 0 ? '+' : ''}${c.initiativeBonus}` : '';
-  const details = [combatRoles[c.role], rollText(c), bonus, state.turn === c.id && 'Ходит сейчас',
-    acted.has(c.id) && 'Ход завершён'].filter(Boolean);
-  return `<article class="combat-card ${state.turn === c.id ? 'active-turn' : ''} ${c.hp === 0 ? 'dead' : ''}" data-id="${c.id}" draggable="true">
+  const details = [combatRoles[c.role], rollText(c), bonus, active && 'Ходит сейчас',
+    completed && 'Ход завершён'].filter(Boolean);
+  const html = `<article class="combat-card ${active ? 'active-turn' : ''} ${c.hp === 0 ? 'dead' : ''}" data-id="${c.id}" draggable="true">
     <div class="combat-main">${combatPortrait(c)}<div class="combat-details">
       <strong class="combat-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</strong>
       <div class="combat-meta" title="${escapeHTML(details.join(' · '))}">${escapeHTML(details.join(' · '))}</div>
     </div><div class="queue-arrows">
-      <button type="button" class="card-menu" data-order-id="${c.id}" data-order-delta="-1" aria-label="Выше в очереди: ${escapeHTML(c.name)}" ${index === 0 ? 'disabled' : ''} data-pixel-icon="turn"></button>
-      <button type="button" class="card-menu" data-order-id="${c.id}" data-order-delta="1" aria-label="Ниже в очереди: ${escapeHTML(c.name)}" ${index + 1 === count ? 'disabled' : ''} data-pixel-icon="turn"></button>
+      <button type="button" class="card-menu" data-order-id="${c.id}" data-order-delta="-1" aria-label="Выше в очереди: ${escapeHTML(c.name)}" ${first ? 'disabled' : ''} data-pixel-icon="turn"></button>
+      <button type="button" class="card-menu" data-order-id="${c.id}" data-order-delta="1" aria-label="Ниже в очереди: ${escapeHTML(c.name)}" ${last ? 'disabled' : ''} data-pixel-icon="turn"></button>
     </div><button type="button" class="hp-readout" data-pixel-icon="heart" data-edit="${c.id}" title="Изменить ${healthLabel}">${c.hp}<small> / ${c.maxHp}</small></button></div>
     <div class="hp-bar"><div style="width:${c.hp / c.maxHp * 100}%"></div></div>
     ${resource && c.maxResource > 0 ? `<button type="button" class="quiet combat-resource" data-edit="${c.id}" data-pixel-icon="shield">${escapeHTML(resource)} · ${c.resource} / ${c.maxResource}</button>` : ''}
@@ -210,24 +225,27 @@ function combatCard(c, placed, index, count, acted) {
     </div>
     ${c.effects.length ? `<div class="card-conditions">${conditionChips(c)}</div>` : ''}
   </article>`;
+  combatCardCache.set(c, { campaignId, rules, placed, active, completed, first, last, html });
+  return html;
 }
 const hpDrafts = new Map();
-let combatBattle;
+let combatBattle, combatantsRef, combatantsById;
+const combatantNames = new WeakMap();
 const cardMarkup = new WeakMap();
 function renderCards(list, cards, key, empty = '') {
-  const existing = new Map([...list.children].map(node => [node.dataset[key], node]));
-  const keep = new Set(cards.map(({ id }) => id));
-  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
   if (!cards.length) {
-    list.innerHTML = empty;
+    if (empty || list.firstChild) list.innerHTML = empty;
     return;
   }
-  const template = document.createElement('template');
+  let existing, template;
   let cursor = list.firstElementChild;
   for (const { id, html } of cards) {
-    const old = existing.get(id);
+    // Stepping through an unchanged queue needs no index or detached markup.
+    const old = cursor?.dataset[key] === id ? cursor :
+      cursor && (existing ??= new Map(Array.from(list.children, node => [node.dataset[key], node]))).get(id);
     let node = old;
     if (!node || cardMarkup.get(node) !== html) {
+      template ??= document.createElement('template');
       template.innerHTML = html;
       node = template.content.firstElementChild;
       cardMarkup.set(node, html);
@@ -239,6 +257,20 @@ function renderCards(list, cards, key, empty = '') {
     if (node !== cursor) list.insertBefore(node, cursor);
     cursor = node.nextElementSibling;
   }
+  while (cursor) {
+    const next = cursor.nextElementSibling;
+    cursor.remove();
+    cursor = next;
+  }
+}
+function setNextTurnLabel(active) {
+  const button = $('next-turn'), label = active ? 'Следующий ход' : 'Начать бой';
+  if (button.getAttribute('aria-label') === label) return;
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.dataset.pixelIcon = active ? 'turn' : 'play';
+  button.querySelector('.control-label').textContent = label;
+  button.querySelector('.compact-label').textContent = active ? 'Далее' : 'Начать';
 }
 function renderCombat() {
   $('combat-count').textContent = state.combatants.length;
@@ -246,6 +278,7 @@ function renderCombat() {
   $('round').title = 'Номер раунда и количество завершённых ходов';
   $('undo-hp').disabled = !state.history.length;
   $('next-turn').disabled = !state.combatants.length;
+  setNextTurnLabel(Boolean(state.turn));
   $('roll-initiative').disabled = !state.combatants.length;
   $('reset-order').hidden = !state.manualOrder;
   if (combatBattle !== state.activeBattleId) {
@@ -258,7 +291,11 @@ function renderCombat() {
   const role = $('combat-role-filter').value;
   const focus = document.activeElement;
   const focused = focus?.closest('.hp-form')?.dataset.id;
-  const byId = new Map(state.combatants.map(c => [c.id, c]));
+  if (combatantsRef !== state.combatants) {
+    combatantsRef = state.combatants;
+    combatantsById = new Map(combatantsRef.map(c => [c.id, c]));
+  }
+  const byId = combatantsById;
   const current = byId.get(state.turn);
   $('current-turn').hidden = !current;
   if (current) {
@@ -275,15 +312,22 @@ function renderCombat() {
   const acted = new Set(state.acted);
   const cards = state.order.flatMap((id, index) => {
     const c = byId.get(id);
-    return (role && role !== c.role || query && !c.name.toLocaleLowerCase('ru').includes(query)) ? [] :
-      [{ id, html: combatCard(c, placed.has(id), index, state.order.length, acted) }];
+    if (role && role !== c.role) return [];
+    if (query) {
+      if (!combatantNames.has(c)) combatantNames.set(c, c.name.toLocaleLowerCase('ru'));
+      if (!combatantNames.get(c).includes(query)) return [];
+    }
+    return [{ id, html: combatCard(c, placed.has(id), index, state.order.length, acted) }];
   });
   const list = $('combat-list');
-  renderCards(list, cards, 'id', `<div class="empty-state"><strong>${state.combatants.length ? 'Никого не нашли' : 'Бойцов пока нет'}</strong></div>`);
-  for (const id of hpDrafts.keys()) if (!byId.has(id)) hpDrafts.delete(id);
-  for (const input of list.querySelectorAll('.hp-form input')) {
-    const value = hpDrafts.get(input.form.dataset.id) ?? '';
-    if (input.value !== value) input.value = value;
+  const searchEmpty = state.combatants.length > 0;
+  renderCards(list, cards, 'id', `<div class="empty-state illustrated-empty"><span data-pixel-icon="${searchEmpty ? 'search' : 'swords'}" aria-hidden="true"></span><strong>${searchEmpty ? 'Никого не нашли' : 'Бойцов пока нет'}</strong><p>${searchEmpty ? 'Попробуй другой запрос или выбери все стороны.' : 'Добавь участника или выбери заготовку.'}</p></div>`);
+  for (const [id, value] of hpDrafts) {
+    if (!byId.has(id)) hpDrafts.delete(id);
+    else {
+      const input = list.querySelector(`.hp-form[data-id="${CSS.escape(id)}"] input`);
+      if (input && input.value !== value) input.value = value;
+    }
   }
   ambience.combat(list, byId, state.activeBattleId, state.turn, state.round);
   if (focused && document.activeElement !== focus) list.querySelector(`.hp-form[data-id="${CSS.escape(focused)}"] input`)?.focus();
@@ -2303,10 +2347,14 @@ document.querySelectorAll('dialog').forEach(dialog => {
 function updateUI(status) {
   currentUpdate = status;
   const button = $('updates');
+  button.dataset.phase = status.phase;
   button.dataset.pixelIcon = status.phase === 'available' ? 'download' : status.phase === 'releases' ? 'external' : 'repeat';
-  button.textContent = status.phase === 'available' ? `Версия ${status.version}`
+  const label = status.phase === 'available' ? `Версия ${status.version}`
     : status.phase === 'downloaded' ? 'Установить обновление'
       : ['checking', 'downloading', 'releases'].includes(status.phase) ? status.text.replace(/\s+↗$/, '') : 'Обновления';
+  $('update-action-label').textContent = label;
+  button.setAttribute('aria-label', label === 'Обновления' ? 'Проверить обновления' : label);
+  button.title = button.getAttribute('aria-label');
 }
 function updateMusicStatus(status) {
   musicBusy = ['loading', 'stopping'].includes(status.phase);
@@ -2593,7 +2641,7 @@ api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(v
   for (const patch of pendingState.splice(0)) applyWindowPatch(patch);
   if (!isPlayerMap) renderCampaignSites();
   queueMapCamera();
-  if (!detachedPanel) ambience.start({ openDialog, closeDialog, showAtStart: initial.welcomeAtStart });
+  if (!detachedPanel) ambience.start({ openDialog, closeDialog, showAtStart: initial.welcomeAtStart, showTip: toast });
   const now = new Date(), month = now.getMonth(), day = now.getDate();
   $('holiday-lights').hidden = !!detachedPanel || !(month === 11 || month === 10 && day >= 20 || month === 0 && day <= 14);
 })();

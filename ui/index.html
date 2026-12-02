@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="sound-tools.css">
   <link rel="stylesheet" href="dice.css">
   <link rel="stylesheet" href="map-tools.css">
+  <link rel="stylesheet" href="interface.css">
 </head>
 <body>
   <header class="appbar">
@@ -27,17 +28,29 @@
     <img id="theme-brand-icon" class="brand-mark" src="assets/icon.png" alt="" width="29" height="29">
     <div class="brand"><strong>Адвентурикон</strong></div>
     <div id="workspace-modes" role="group" aria-label="Раскладка ширмы" hidden>
-      <button type="button" data-workspace-mode="preparation" data-pixel-icon="scroll" aria-pressed="false">Подготовка</button>
+      <button type="button" data-workspace-mode="preparation" data-pixel-icon="prep" aria-pressed="false">Подготовка</button>
       <button type="button" data-workspace-mode="game" data-pixel-icon="swords" aria-pressed="true">Ведение</button>
     </div>
     <div class="campaign-tools">
       <button id="open-campaign-search" type="button" class="icon-button" data-pixel-icon="search" aria-label="Быстрый поиск и команды">Поиск</button>
-      <button id="open-journal" type="button" class="icon-button" data-pixel-icon="scroll" aria-label="Журнал сессий"></button>
+      <button id="open-journal" type="button" class="icon-button" data-pixel-icon="scroll" aria-label="Журнал сессий" title="Журнал сессий"><span class="journal-label">Журнал</span></button>
     </div>
     <button id="screen-tip" class="quiet" type="button" hidden>
       <span class="tip-label">Совет</span><span id="tip-text"></span><span class="tip-next" aria-hidden="true">›</span>
     </button>
-    <div class="app-actions"><button id="open-campaigns" type="button" data-pixel-icon="campaign">Кампании</button><button id="open-session-scenes" type="button" data-pixel-icon="scene">Сцены</button><span id="display-label" hidden></span><button id="return-map" class="small-button" hidden data-pixel-icon="map">Карта игрокам</button><button id="updates" class="quiet" data-pixel-icon="repeat">Обновления</button><button id="screen-settings" type="button" class="icon-button" title="Оформление и звук" aria-label="Оформление и звук" hidden data-pixel-icon="gear"></button><button id="screen-fullscreen" type="button" class="icon-button" aria-label="Полный экран" aria-pressed="false" hidden data-pixel-icon="expand"></button><button id="help" class="icon-button" title="Как пользоваться" data-pixel-icon="info"></button></div>
+    <div class="app-actions">
+      <button id="open-campaigns" type="button" data-pixel-icon="campaign">Кампании</button>
+      <button id="open-session-scenes" type="button" data-pixel-icon="scene">Сцены</button>
+      <span id="display-label" hidden></span>
+      <button id="return-map" class="small-button" hidden data-pixel-icon="map">Карта игрокам</button>
+      <div class="release-actions" role="group" aria-label="Выпуски приложения">
+        <button id="open-release-log" type="button" data-pixel-icon="release-log" aria-haspopup="dialog" aria-controls="release-log-dialog">Что нового</button>
+        <button id="updates" type="button" data-pixel-icon="repeat"><span id="update-action-label">Обновления</span></button>
+      </div>
+      <button id="screen-settings" type="button" class="icon-button" title="Оформление и звук" aria-label="Оформление и звук" hidden data-pixel-icon="gear"><span class="settings-label">Настройки</span></button>
+      <button id="screen-fullscreen" type="button" class="icon-button" aria-label="Полный экран" aria-pressed="false" hidden data-pixel-icon="expand"></button>
+      <button id="help" type="button" class="icon-button" title="Как пользоваться" aria-label="Как пользоваться" data-pixel-icon="info"></button>
+    </div>
   </header>
   <main id="workspace" class="workspace">
     <section class="panel combat" data-panel="combat">
@@ -48,13 +61,24 @@
     <button id="create-battle" type="button" class="icon-button" title="Новый бой" aria-label="Новый бой" data-pixel-icon="plus"></button>
     <button id="manage-battle" type="button" class="icon-button" title="Настройки и копирование" aria-label="Настройки и копирование: Бой" data-pixel-icon="gear"></button>
   </div>
-        <div class="combat-toolbar"><span id="round" aria-live="polite">Раунд 1</span><button id="open-round-events" type="button" class="icon-button" data-pixel-icon="clock" aria-label="События боя"></button><button id="reset-order" class="quiet" title="Вернуть порядок по инициативе" aria-label="Вернуть порядок по инициативе" hidden data-pixel-icon="sort"></button><button id="roll-initiative" class="quiet" title="Броски и сброс инициативы" data-pixel-icon="dice">Инициатива</button><button id="undo-hp" class="quiet" title="Отменить последнее изменение ХП" data-pixel-icon="heart"><span class="control-label">ХП</span></button><button id="next-turn" class="small-button" aria-label="Следующий ход" data-pixel-icon="turn"><span class="control-label">Следующий ход</span><span class="compact-label" aria-hidden="true">Ход</span></button></div>
+        <div class="combat-toolbar">
+          <div class="combat-flow">
+            <span id="round" aria-live="polite">Раунд 1</span>
+            <button id="next-turn" class="small-button primary-button" aria-label="Начать бой" title="Начать бой" data-pixel-icon="play"><span class="control-label">Начать бой</span><span class="compact-label" aria-hidden="true">Начать</span></button>
+          </div>
+          <div class="combat-utilities" role="group" aria-label="Действия боя">
+            <button id="open-round-events" type="button" class="icon-button" data-pixel-icon="clock" aria-label="События боя" title="События боя">События</button>
+            <button id="roll-initiative" class="quiet" title="Броски и сброс инициативы" data-pixel-icon="dice">Инициатива</button>
+            <button id="reset-order" class="quiet" title="Вернуть порядок по инициативе" aria-label="Вернуть порядок по инициативе" hidden data-pixel-icon="sort"></button>
+            <button id="undo-hp" class="quiet" title="Отменить последнее изменение ХП" aria-label="Отменить последнее изменение ХП" data-pixel-icon="undo"><span class="control-label">ХП</span></button>
+          </div>
+        </div>
         <div class="combat-search" id="combat-search-row" hidden><input type="search" id="combat-search" placeholder="Найти участника" aria-label="Найти участника" autocomplete="off"><select id="combat-role-filter" aria-label="Фильтр участников по стороне"><option value="">Все стороны</option></select></div>
         <div id="current-turn" hidden>
           <button id="turn-actor" type="button" class="quiet" data-pixel-icon="clock" title="Перейти к участнику, чей сейчас ход"></button>
           <span id="turn-hp" data-pixel-icon="heart" aria-label="ХП текущего участника"></span>
           <span id="turn-conditions" aria-label="Состояния текущего участника" hidden></span>
-          <button id="end-combat" type="button" data-pixel-icon="stop">Завершить бой</button>
+          <button id="end-combat" type="button" data-pixel-icon="stop" aria-label="Завершить бой" title="Завершить бой"><span class="control-label">Завершить бой</span><span class="compact-label" aria-hidden="true">Конец</span></button>
           <div class="quick-hp" role="group" aria-label="Быстрое изменение ХП">
             <button type="button" data-quick-hp="-5" title="Нанести 5 урона" aria-label="Нанести 5 урона">−5</button>
             <button type="button" data-quick-hp="-1" title="Нанести 1 урон" aria-label="Нанести 1 урон">−1</button>
@@ -66,7 +90,7 @@
         <div class="combat-actions">
           <button id="add-combatant" class="add-button" data-pixel-icon="plus" aria-label="Добавить участника"><span class="control-label">Добавить участника</span><span class="compact-label" aria-hidden="true">Добавить</span></button>
           <button id="open-library" class="quiet" data-pixel-icon="folder">Заготовки</button>
-          <button id="import-lss" class="quiet" title="Выбрать JSON-экспорт Long Story Short" data-pixel-icon="download">LSS</button>
+          <button id="import-lss" class="quiet" title="Выбрать JSON-экспорт Long Story Short" aria-label="Выбрать JSON-экспорт Long Story Short" data-pixel-icon="download"><span class="lss-label">LSS</span></button>
           <button id="paste-lss" type="button" class="quiet" title="Вставить JSON Long Story Short из буфера" aria-label="Вставить JSON из буфера" data-pixel-icon="clipboard"></button>
         </div>
       </div>
@@ -203,7 +227,7 @@
           <button id="import-gallery" class="small-button" data-pixel-icon="image">Изображение</button>
           <button id="paste-gallery" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
         </div>
-        <div id="gallery-empty" class="empty-state">Перетащи сюда изображение или вставь из буфера.</div>
+        <div id="gallery-empty" class="empty-state illustrated-empty"><span data-pixel-icon="image" aria-hidden="true"></span><p>Перетащи сюда изображение или вставь из буфера.</p></div>
         <div id="gallery-preview" class="gallery-preview" hidden>
           <button id="enlarge-gallery" class="preview-image" aria-label="Увеличить выбранное изображение"><img id="gallery-image" alt=""></button>
           <div class="gallery-caption">
@@ -231,7 +255,7 @@
           <div class="story-modes" role="group" aria-label="Инструменты сюжетной доски">
             <button type="button" data-story-tool="move" aria-pressed="true" title="Двигать и связывать карточки" data-pixel-icon="scroll">Карточки</button>
             <button type="button" data-story-tool="pen" aria-pressed="false" data-pixel-icon="pen">Карандаш</button>
-            <button type="button" data-story-tool="text" aria-pressed="false" data-pixel-icon="scroll">Текст</button>
+            <button type="button" data-story-tool="text" aria-pressed="false" data-pixel-icon="letter">Текст</button>
             <button type="button" data-story-tool="eraser" aria-pressed="false" data-pixel-icon="erase">Ластик</button>
           </div>
           <div id="story-pen-options" hidden>
@@ -245,7 +269,7 @@
           <div id="story-world">
             <svg id="story-paper" aria-hidden="true"><g id="story-strokes"></g><g id="story-ropes"></g><path id="story-draft"></path></svg>
             <div id="story-cards"></div>
-            <p id="story-empty">Добавь заметку с репликой или сценой. Чтобы связать карточки, потяни за точку на краю.</p>
+            <p id="story-empty"><span data-pixel-icon="prep" aria-hidden="true"></span>Добавь заметку с репликой или сценой. Чтобы связать карточки, потяни за точку на краю.</p>
           </div>
         </div>
         <div id="story-instruction" role="status" hidden></div>
@@ -446,35 +470,92 @@
       <p>Хорошей игры!</p>
       <div class="welcome-actions">
         <button type="button" id="enter-screen" class="primary-button" data-close-dialog autofocus data-pixel-icon="turn">Открыть ширму</button>
+        <button type="button" id="welcome-release-log" data-pixel-icon="release-log" aria-haspopup="dialog" aria-controls="release-log-dialog">Что нового</button>
         <button type="button" id="welcome-sound" class="quiet" aria-label="Джингл приветствия" aria-pressed="true" data-pixel-icon="music"><span id="welcome-sound-label" aria-hidden="true">Звук вкл.</span></button>
       </div>
     </div>
   </dialog>
+  <dialog id="release-log-dialog" aria-labelledby="release-log-title">
+    <div class="dialog-heading release-log-heading">
+      <h2 id="release-log-title" data-pixel-icon="release-log">Что нового</h2>
+      <button type="button" class="icon-button" data-close-dialog data-pixel-icon="close" aria-label="Закрыть" autofocus></button>
+    </div>
+    <div class="release-log-content">
+      <img id="release-log-art" width="1280" height="557" alt="" decoding="async">
+      <details class="release-entry" open>
+        <summary><span class="release-version">9.0</span><strong>Новый облик Адвентурикона</strong></summary>
+        <ul class="release-changes">
+          <li><b>Интерфейс.</b> В трекере видно, как начать бой и передать ход. Для измерений, зон и подготовки появились свои пиксельные значки. Настройки разделены по задачам.</li>
+          <li><b>Заставки.</b> В оформлении можно выбрать «Кабинет картографа» или «Таверну».</li>
+          <li><b>История версий.</b> Раздел «Что нового» доступен из шапки и с экрана приветствия. Описания выпусков хранятся в приложении и читаются без интернета.</li>
+          <li><b>Производительность.</b> Трекер переиспользует карточки участников при поиске и смене хода. Иллюстрация журнала загружается при открытии.</li>
+        </ul>
+      </details>
+      <details class="release-entry">
+        <summary><span class="release-version">8.0</span><strong>Свои сайты, правила и зоны</strong></summary>
+        <ul class="release-changes">
+          <li>Кампании получили настраиваемые вкладки с сайтами и профили со своими единицами карты, ресурсом и состояниями.</li>
+          <li>Зоны на карте показывают подсказку мастеру, воспроизводят звук или открывают дверь при входе жетона.</li>
+          <li>Инструменты карты собраны в четыре группы. Ускорена отрисовка исследованной области тумана.</li>
+        </ul>
+      </details>
+      <details class="release-entry">
+        <summary><span class="release-version">7.0.1</span><strong>Ускорение карты и показа</strong></summary>
+        <ul class="release-changes">
+          <li>При движении жетона сохраняется расчёт обзора неподвижных участников. Показ по ссылке переиспользует кадр, пока изображение остаётся прежним.</li>
+        </ul>
+      </details>
+      <details class="release-entry">
+        <summary><span class="release-version">7.0</span><strong>Карта по локальной ссылке</strong></summary>
+        <ul class="release-changes">
+          <li>Игроки могут открыть карту и показанные иллюстрации в браузере по ссылке или QR-коду, подключившись к той же локальной сети.</li>
+        </ul>
+      </details>
+    </div>
+  </dialog>
   <dialog id="screen-settings-dialog" aria-labelledby="screen-settings-title">
     <div class="dialog-heading"><h2 id="screen-settings-title" data-pixel-icon="gear">Настройки</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
-    <button id="open-shortcuts" class="quiet" type="button" data-pixel-icon="gear">Горячие клавиши</button>
-    <button id="open-site-settings" class="quiet" type="button" data-pixel-icon="web">Сайты</button>
-    <button id="open-rules-settings" class="quiet" type="button" data-pixel-icon="book">Правила кампании</button>
-    <fieldset class="screen-theme-picker">
-      <legend>Цветовая тема</legend>
-      <div id="screen-themes"></div>
-    </fieldset>
-    <div class="screen-options">
-      <label><input type="checkbox" data-screen-option="welcome"> Приветствие при запуске</label>
-      <label><input type="checkbox" data-screen-option="sound"> Джингл приветствия</label>
-      <label><input type="checkbox" data-screen-option="tips"> Советы в шапке</label>
-      <label><input type="checkbox" data-screen-option="motion"> Уменьшить анимацию</label>
+    <div class="settings-layout">
+      <div class="settings-column">
+        <fieldset class="settings-section screen-theme-picker">
+          <legend data-pixel-icon="image">Цветовая тема</legend>
+          <div id="screen-themes"></div>
+        </fieldset>
+        <fieldset class="settings-section">
+          <legend data-pixel-icon="lantern">Приветствие и подсказки</legend>
+          <div class="screen-options">
+            <label><input type="checkbox" data-screen-option="welcome"> Приветствие при запуске</label>
+            <label><input type="checkbox" data-screen-option="sound"> Джингл приветствия</label>
+            <label><input type="checkbox" data-screen-option="tips"> Советы в шапке</label>
+            <label><input type="checkbox" data-screen-option="motion"> Уменьшить анимацию</label>
+          </div>
+          <label>Иллюстрация на заставке
+            <select id="welcome-illustration">
+              <option value="study">Кабинет картографа</option>
+              <option value="tavern">Таверна</option>
+            </select>
+          </label>
+          <button type="button" id="preview-welcome" class="small-button" data-pixel-icon="eye">Показать приветствие</button>
+        </fieldset>
+      </div>
+      <div class="settings-column">
+        <fieldset class="settings-section settings-navigation">
+          <legend data-pixel-icon="campaign">Кампания и управление</legend>
+          <button id="open-site-settings" type="button" data-pixel-icon="web">Сайты</button>
+          <button id="open-rules-settings" type="button" data-pixel-icon="book">Правила кампании</button>
+          <button id="open-shortcuts" type="button" data-pixel-icon="keyboard">Горячие клавиши</button>
+        </fieldset>
+        <fieldset class="settings-section" id="sound-options">
+          <legend data-pixel-icon="music">8-битные звуки</legend>
+          <label class="checkbox-label"><input type="checkbox" data-sound-option="enabled" checked> Включить 8-битные звуки</label>
+          <label>Громкость эффектов <input type="range" data-sound-option="volume" min="0" max="100" value="48"></label>
+          <label class="checkbox-label"><input type="checkbox" data-sound-option="clicks" checked> Клики интерфейса</label>
+          <label class="checkbox-label"><input type="checkbox" data-sound-option="dice" checked> Броски кубиков</label>
+          <label class="checkbox-label"><input type="checkbox" data-sound-option="effects" checked> Состояния на токенах</label>
+          <label class="checkbox-label"><input type="checkbox" data-sound-option="movement" checked> Движение токенов с Ctrl</label>
+        </fieldset>
+      </div>
     </div>
-    <button type="button" id="preview-welcome" class="small-button" data-pixel-icon="eye">Показать приветствие</button>
-    <fieldset id="sound-options">
-      <legend>8-битные звуки</legend>
-      <label class="checkbox-label"><input type="checkbox" data-sound-option="enabled" checked> Включить 8-битные звуки</label>
-      <label>Громкость эффектов <input type="range" data-sound-option="volume" min="0" max="100" value="48"></label>
-      <label class="checkbox-label"><input type="checkbox" data-sound-option="clicks" checked> Клики интерфейса</label>
-      <label class="checkbox-label"><input type="checkbox" data-sound-option="dice" checked> Броски кубиков</label>
-      <label class="checkbox-label"><input type="checkbox" data-sound-option="effects" checked> Состояния на токенах</label>
-      <label class="checkbox-label"><input type="checkbox" data-sound-option="movement" checked> Движение токенов с Ctrl</label>
-    </fieldset>
     <div class="settings-quit"><button id="quit-adventuricon" type="button" data-pixel-icon="close">Закрыть Адвентурикон</button></div>
   </dialog>
   <dialog id="site-settings-dialog" class="session-dialog">

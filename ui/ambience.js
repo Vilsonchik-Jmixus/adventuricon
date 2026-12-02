@@ -30,6 +30,7 @@ const ambience = (() => {
   function combat(list, roster, battle, turn, round) {
     const previous = previousCombat;
     previousCombat = { roster, battle, turn, round };
+    if (previous?.roster === roster && previous.turn === turn && previous.round === round) return;
     if (!previous || previous.battle !== battle || motionReduced() || !list.getClientRects().length) return;
     if (round !== previous.round) {
       animate(document.getElementById('round'), [{ color: 'var(--mint)' }, {}], 260);
@@ -53,16 +54,19 @@ const ambience = (() => {
     });
   }
 
-  function start({ openDialog, closeDialog, showAtStart }) {
+  function start({ openDialog, closeDialog, showAtStart, showTip }) {
     const get = id => document.getElementById(id);
     const settings = get('screen-settings-dialog');
     const welcome = get('welcome-dialog');
     const soundButton = get('welcome-sound');
     const jingle = get('welcome-jingle');
+    const illustration = get('welcome-illustration');
     const tip = get('screen-tip'), tipText = get('tip-text');
+    const compactTips = matchMedia('(max-width: 1120px)');
     const options = settings.querySelectorAll('[data-screen-option]');
     const saved = readAppearance();
-    const preferences = { welcome: saved?.welcome !== false, sound: saved?.sound !== false, tips: saved?.tips !== false, motion: saved?.motion === true };
+    const preferences = { welcome: saved?.welcome !== false, sound: saved?.sound !== false,
+      tips: saved?.tips !== false, motion: saved?.motion === true, illustration: saved?.illustration === 'tavern' ? 'tavern' : 'study' };
     let tipIndex = 0, tipTimer, fadeTimer;
 
     function stopSound() {
@@ -108,21 +112,23 @@ const ambience = (() => {
     function renderPreferences() {
       applyMotion(preferences);
       options.forEach(input => { input.checked = preferences[input.dataset.screenOption]; });
+      illustration.value = preferences.illustration;
       soundButton.setAttribute('aria-pressed', String(preferences.sound));
       get('welcome-sound-label').textContent = preferences.sound ? 'Звук вкл.' : 'Звук выкл.';
       tip.hidden = !preferences.tips;
       scheduleTip();
     }
 
-    function setPreference(key, checked) {
-      preferences[key] = checked;
+    function setPreference(key, value) {
+      preferences[key] = value;
       try { localStorage.setItem(storageKey, JSON.stringify(preferences)); } catch {}
-      if (key === 'sound' && !checked) stopSound();
+      if (key === 'sound' && !value) stopSound();
       renderPreferences();
     }
 
     function showWelcome() {
-      get('welcome-art-image').src = 'assets/welcome-tavern.webp';
+      get('welcome-art-image').src = preferences.illustration === 'tavern'
+        ? 'assets/welcome-tavern.webp' : 'assets/welcome-cartographer.webp';
       openDialog(welcome.id);
       if (preferences.sound) playSound();
     }
@@ -133,12 +139,13 @@ const ambience = (() => {
     options.forEach(input => {
       input.onchange = () => setPreference(input.dataset.screenOption, input.checked);
     });
+    illustration.onchange = () => setPreference('illustration', illustration.value);
     soundButton.onclick = () => {
       setPreference('sound', !preferences.sound);
       if (preferences.sound) playSound();
     };
     welcome.addEventListener('close', stopSound);
-    tip.onclick = () => { nextTip(); scheduleTip(); };
+    tip.onclick = () => { nextTip(); if (compactTips.matches) showTip(tips[tipIndex]); scheduleTip(); };
     document.addEventListener('visibilitychange', scheduleTip);
     reducedMotion.addEventListener('change', scheduleTip);
     renderTip();

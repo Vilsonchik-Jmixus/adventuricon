@@ -78,10 +78,10 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
   const bar = document.createElement('div');
   bar.id = 'map-quick-tools';
   bar.innerHTML = `<div class="map-measure-group" role="group" aria-label="Измерение на карте">
-      <button type="button" data-map-tool="line" title="Измерить расстояние">Линейка</button>
-      <button type="button" data-map-tool="circle" title="Радиус круга">Круг</button>
-      <button type="button" data-map-tool="square" title="Сторона квадрата">Квадрат</button>
-      <button type="button" data-map-tool="cone" title="Дальность конуса 90°">Конус</button>
+      <button type="button" data-map-tool="line" data-pixel-icon="ruler" title="Измерить расстояние">Линейка</button>
+      <button type="button" data-map-tool="circle" data-pixel-icon="measure-circle" title="Радиус круга">Круг</button>
+      <button type="button" data-map-tool="square" data-pixel-icon="measure-square" title="Сторона квадрата">Квадрат</button>
+      <button type="button" data-map-tool="cone" data-pixel-icon="measure-cone" title="Дальность конуса 90°">Конус</button>
     </div>
     <div id="map-tool-controls" hidden><output id="map-tool-hint"></output>
       <button type="button" id="map-tool-apply" data-pixel-icon="check">Применить</button>

@@ -3,7 +3,7 @@
   --icon-size: 16px;
   --icon-sheet: url('assets/control-pixels.svg');
   --icon-columns: 8;
-  --icon-rows: 6;
+  --icon-rows: 7;
 }
 [data-pixel-icon]::before {
   content: '';
@@ -128,6 +128,15 @@ body:not(.player-map) .map-toolbar { flex-wrap: wrap; height: auto; min-height: 
 [data-pixel-icon="clock"] { --icon-column: 7; --icon-row: 4; }
 [data-pixel-icon="spark"] { --icon-column: 0; --icon-row: 5; }
 [data-pixel-icon="screen"] { --icon-column: 1; --icon-row: 5; }
+[data-pixel-icon="letter"] { --icon-column: 2; --icon-row: 5; }
+[data-pixel-icon="release-log"] { --icon-column: 0; --icon-row: 6; }
+[data-pixel-icon="ruler"] { --icon-column: 1; --icon-row: 6; }
+[data-pixel-icon="measure-circle"] { --icon-column: 2; --icon-row: 6; }
+[data-pixel-icon="measure-square"] { --icon-column: 3; --icon-row: 6; }
+[data-pixel-icon="measure-cone"] { --icon-column: 4; --icon-row: 6; }
+[data-pixel-icon="zone"] { --icon-column: 5; --icon-row: 6; }
+[data-pixel-icon="prep"] { --icon-column: 6; --icon-row: 6; }
+[data-pixel-icon="keyboard"] { --icon-column: 7; --icon-row: 6; }
 [data-pixel-icon="rotate-left"] { --icon-column: 0; --icon-row: 0; }
 [data-pixel-icon="rotate-right"] { --icon-column: 1; --icon-row: 0; }
 [data-pixel-icon="fit"] { --icon-column: 2; --icon-row: 0; }

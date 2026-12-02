@@ -1273,7 +1273,7 @@ app.whenReady().then(async () => {
     try {
       if (u.hostname !== 'app') return new Response('Forbidden', { status: 403 });
       let file;
-      const bundledAssets = ['/assets/demo-map.svg', '/assets/PressStart2P-Regular.ttf', '/assets/welcome-tavern.webp', '/assets/welcome-jingle.wav',
+      const bundledAssets = ['/assets/demo-map.svg', '/assets/PressStart2P-Regular.ttf', '/assets/welcome-tavern.webp', '/assets/welcome-cartographer.webp', '/assets/welcome-jingle.wav',
         '/assets/tavern-toolbar.png', '/assets/control-pixels.svg',
         ...Object.keys(ScreenThemes).map(id => '/' + themeIcon(id))];
       if (u.pathname.startsWith('/assets/') && !bundledAssets.includes(u.pathname)) {
@@ -1291,7 +1291,7 @@ app.whenReady().then(async () => {
           'ambience.css', 'ambience.js', 'scene.css', 'story.js', 'story.css', 'session.js', 'session.css', 'workspace.css', 'icons.css',
           'shortcuts.js', 'campaign-tools.js', 'campaign-tools.css', 'sound-library.js', 'retro-audio.js', 'sound-tools.js', 'sound-tools.css',
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
-          'rules-profile.js', 'campaign-setup.js', 'map-workbench.js',
+          'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
           ...bundledAssets.map(asset => asset.slice(1))];
         const relative = u.pathname.slice(1) || 'index.html';
         if (!allowed.includes(relative)) return new Response('Not found', { status: 404 });

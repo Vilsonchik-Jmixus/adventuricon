@@ -6,7 +6,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
   bar.setAttribute('aria-label', 'Инструменты карты');
   const groups = [
     ['tokens', 'Жетоны', 'people', ['reveal-hidden-enemies']],
-    ['measure', 'Измерения', 'grid', []],
+    ['measure', 'Измерения', 'ruler', []],
     ['draw', 'Рисование', 'pen', ['edit-terrain']],
     ['scene', 'Сцена', 'scene', ['import-map', 'paste-map']]
   ];
@@ -90,7 +90,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     ['tokens', 'open-map-roster', 'Заготовки персонажей', 'people', () => get('open-library').click()],
     ['draw', 'map-pin-note-shortcut', 'Метка заметки', 'pin', () => get('pin-map-note').click()],
     ['scene', 'map-scene-shortcut', 'Подготовленные сцены', 'scene', () => get('open-session-scenes').click()],
-    ['scene', 'draw-map-zone', 'Нарисовать зону', 'grid', () => setMode('draw')],
+    ['scene', 'draw-map-zone', 'Нарисовать зону', 'zone', () => setMode('draw')],
     ['scene', 'edit-map-zones', 'Выбрать зону', 'cursor', () => setMode('select')],
     ['scene', 'map-player-shortcut', 'Экран игроков', 'screen', () => get('player-settings').click()]
   ];
