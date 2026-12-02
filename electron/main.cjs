@@ -12,6 +12,7 @@ const { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl } = requ
 const { autoUpdater } = require('electron-updater');
 const { ReleaseUpdater, releases } = require('./release-updater.cjs');
 const { ScreenThemes, themeIcon } = require('../ui/themes.js');
+const { Locations } = require('../ui/locations.js');
 const { createCampaignStore, writeJSON, encodeCampaign, assetPattern } = require('./campaigns.cjs');
 const { rememberMapAction, rememberTravel, undoMapAction } = require('./map-history.cjs');
 const { defaults: shortcutDefaults, validateShortcuts, restoreShortcuts, matchShortcut } = require('../ui/shortcuts.js');
@@ -46,6 +47,11 @@ let soundStore, soundpadMedia, soundpadImport, soundPreferences = preferenceDefa
 let activePads = [], soundpadPlaying = false;
 let musicPosition = null;
 const padIds = new Set(pads.map(([id]) => id));
+const bundledAssets = new Set([
+  'assets/demo-map.svg', 'assets/PressStart2P-Regular.ttf', 'assets/welcome-jingle.wav',
+  'assets/tavern-toolbar.png', 'assets/control-pixels.svg',
+  ...Object.keys(ScreenThemes).map(themeIcon), ...Locations.paths,
+]);
 const soundToMaster = payload => mainWindow?.webContents.send('status', { scope: 'retro-sound', ...payload });
 function normalizeSoundPreferences(value) {
   const categories = Array.isArray(value?.categories) ? value.categories.slice(0, 32)
@@ -121,6 +127,10 @@ function syncPlayerFrame() {
 }
 function resolveImage(ref) {
   if (!ref) return null;
+  if (ref.source === 'location') {
+    const scene = Locations.get(ref.id);
+    return scene ? { ...ref, image: scene.image, title: scene.title } : null;
+  }
   const item = ref.source === 'gallery'
     ? state.gallery.find(entry => entry.id === ref.id)
     : state.battles.flatMap(battle => battle.combatants).find(entry => entry.id === ref.id);
@@ -1013,7 +1023,7 @@ function setupIPC() {
     if (event.sender === windows.get('map')?.webContents) throw new Error('Экраном управляет мастер');
     if (source === 'map') presentation = null;
     else {
-      if (!['gallery', 'portrait'].includes(source)) throw new Error('Неизвестный источник изображения');
+      if (!['gallery', 'portrait', 'location'].includes(source)) throw new Error('Неизвестный источник изображения');
       const ref = { source, id };
       const image = resolveImage(ref);
       if (!image) throw new Error('Изображение не найдено');
@@ -1273,10 +1283,11 @@ app.whenReady().then(async () => {
     try {
       if (u.hostname !== 'app') return new Response('Forbidden', { status: 403 });
       let file;
-      const bundledAssets = ['/assets/demo-map.svg', '/assets/PressStart2P-Regular.ttf', '/assets/welcome-tavern.webp', '/assets/welcome-cartographer.webp', '/assets/welcome-jingle.wav',
-        '/assets/tavern-toolbar.png', '/assets/control-pixels.svg',
-        ...Object.keys(ScreenThemes).map(id => '/' + themeIcon(id))];
-      if (u.pathname.startsWith('/assets/') && !bundledAssets.includes(u.pathname)) {
+      const relative = u.pathname.slice(1) || 'index.html';
+      if (bundledAssets.has(relative)) {
+        file = path.join(__dirname, '..', 'ui', relative);
+      }
+      else if (u.pathname.startsWith('/assets/')) {
         const campaign = u.searchParams.get('campaign');
         if (campaign && campaign !== campaigns.index.active) return new Response('Not found', { status: 404 });
         file = path.join(assets, assetName(decodeURIComponent(u.pathname.slice(8))));
@@ -1292,8 +1303,7 @@ app.whenReady().then(async () => {
           'shortcuts.js', 'campaign-tools.js', 'campaign-tools.css', 'sound-library.js', 'retro-audio.js', 'sound-tools.js', 'sound-tools.css',
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
           'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
-          ...bundledAssets.map(asset => asset.slice(1))];
-        const relative = u.pathname.slice(1) || 'index.html';
+          'locations.js', 'locations.css', 'release-history.js'];
         if (!allowed.includes(relative)) return new Response('Not found', { status: 404 });
         file = path.join(__dirname, '..', 'ui', relative);
       }

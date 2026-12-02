@@ -29,10 +29,13 @@ let reference = { tab: 'info', pages: {} };
 let referenceTabsKey;
 let shortcutBindings = DmShortcuts.defaults;
 let presentation = null, recentImages = [], charactersTab = 'sheets', selectedImage = null, previewImage = null;
+let gallerySection = 'images';
 const workspaceTabs = { game: 'sheets', preparation: 'notes' };
 const workspaceMode = () => state?.layout.mode ?? 'game';
 const workspaceSizes = () => workspaceMode() === 'preparation' ? state.layout.preparation : state.layout;
 const assetURL = name => `dm://app/assets/${encodeURIComponent(name)}?campaign=${encodeURIComponent(campaignId ?? 'main')}`;
+const galleryURL = (entry, thumbnail = false) => entry.source === 'location'
+  ? new URL(thumbnail ? Locations.get(entry.id).thumbnail : entry.image, location.href).href : assetURL(entry.image);
 const mapArtwork = createMapArtwork($('map-image'), () => { if (state) renderMap(); });
 const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const mapDistance = value => RulesProfile.distance(value, state?.rules);
@@ -53,6 +56,7 @@ function openReleaseLog() {
   if (welcome.open) closeDialog(welcome);
   const art = $('release-log-art');
   if (!art.hasAttribute('src')) art.src = 'assets/welcome-cartographer.webp';
+  renderReleaseHistory();
   openDialog('release-log-dialog');
 }
 $('open-release-log').onclick = $('welcome-release-log').onclick = openReleaseLog;
@@ -960,6 +964,7 @@ function quickSearchActions() {
     ['Настроить сетку', 'клетки масштаб', () => $('map-settings').click()],
     ['Открыть заметки', 'сюжет доска', () => showWorkspaceNotes()],
     ['Открыть заготовки', 'библиотека персонажи мобы', () => $('open-library').click()],
+    ['Открыть заготовки локаций', 'галерея картинки иллюстрации заставки', () => showLocationLibrary()],
     ['Режим «Ведение»', 'бой карта', () => changeWorkspace('game')],
     ['Режим «Подготовка»', 'раскладка кампания', () => changeWorkspace('preparation')],
     ['Воспроизвести музыку или поставить на паузу', 'трек музыка', () => runShortcut('music')],
@@ -976,11 +981,45 @@ async function showWorkspaceNotes() {
   selectCharacters('notes');
   $('story-viewport').focus({ preventScroll: true });
 }
+async function showLocationLibrary() {
+  if (expanded && expanded !== 'characters') await expandPanel(expanded);
+  selectCharacters('gallery');
+  selectGallerySection('locations');
+  $('location-category').focus();
+}
+const locationGallery = isPlayerMap ? null : createLocationGallery({
+  getPresentation: () => presentation,
+  openPreview: id => showImagePreview({ source: 'location', id }),
+  present: id => presentImage({ source: 'location', id }),
+  getWelcome: ambience.welcomeIllustration,
+  setWelcome: id => {
+    toast(ambience.setWelcomeIllustration(id) ? 'Иллюстрация выбрана для приветствия' : 'Не удалось сохранить заставку');
+  },
+});
+function selectGallerySection(section) {
+  gallerySection = section;
+  const builtIn = section === 'locations';
+  $('gallery-imported').hidden = builtIn;
+  $('location-tools').hidden = !builtIn;
+  $('location-library').hidden = !builtIn;
+  $('gallery-show-images').setAttribute('aria-pressed', String(!builtIn));
+  $('gallery-show-locations').setAttribute('aria-pressed', String(builtIn));
+  $('gallery').scrollTop = 0;
+  renderGallery();
+}
 function selectedGalleryImage() {
   return state.gallery.find(item => item.id === selectedImage);
 }
 function renderGallery() {
   if (!state) return;
+  if (gallerySection === 'images') renderGalleryImages();
+  else locationGallery.render();
+  $('gallery-history').hidden = !recentImages.length;
+  $('gallery-recent').innerHTML = recentImages.map((entry, index) => `<button class="gallery-tile" data-recent="${index}" title="${escapeHTML(entry.title)}">
+      <img src="${galleryURL(entry, true)}" alt="" loading="lazy"><span>${escapeHTML(entry.title)}</span>
+    </button>`).join('');
+}
+function renderGalleryImages() {
   const item = selectedGalleryImage() || state.gallery[0];
   selectedImage = item?.id ?? null;
   $('gallery-empty').hidden = !!item;
@@ -998,12 +1037,9 @@ function renderGallery() {
       aria-pressed="${entry.id === selectedImage}" title="${escapeHTML(entry.title)}">
       <img src="${assetURL(entry.image)}" alt="" loading="lazy"><span>${escapeHTML(entry.title)}</span>
     </button>`).join('');
-  $('gallery-history').hidden = !recentImages.length;
-  $('gallery-recent').innerHTML = recentImages.map((entry, index) => `<button class="gallery-tile" data-recent="${index}" title="${escapeHTML(entry.title)}">
-      <img src="${assetURL(entry.image)}" alt="" loading="lazy"><span>${escapeHTML(entry.title)}</span>
-    </button>`).join('');
 }
 ambience.fadeImage($('gallery-image'));
+ambience.fadeImage($('location-image'));
 ambience.fadeImage($('presented-image'));
 function renderPresentation() {
   $('display-label').hidden = isPlayerMap || !presentation;
@@ -1013,20 +1049,23 @@ function renderPresentation() {
   $('player-art').hidden = !presentation;
   const image = $('presented-image');
   if (presentation) {
-    const url = assetURL(presentation.image);
+    const url = galleryURL(presentation);
     if (image.src !== url) image.src = url;
   } else image.removeAttribute('src');
   document.body.classList.toggle('showing-art', !!presentation);
+  document.body.classList.toggle('showing-location', presentation?.source === 'location');
 }
 function showImagePreview(ref) {
   if (!ref) return;
-  const image = ref.source === 'gallery'
-    ? state.gallery.find(item => item.id === ref.id)
-    : state.combatants.find(combatant => combatant.id === ref.id) ?? ref;
+  let image;
+  if (ref.source === 'location') image = Locations.get(ref.id);
+  else if (ref.source === 'gallery') image = state.gallery.find(item => item.id === ref.id);
+  else image = state.combatants.find(combatant => combatant.id === ref.id) ?? ref;
   if (!image?.image) return;
   previewImage = ref;
   $('image-dialog-title').textContent = image.title ?? image.name;
-  $('image-dialog-preview').src = assetURL(image.image);
+  $('image-dialog-preview').src = galleryURL({ ...ref, image: image.image });
+  $('image-dialog').toggleAttribute('data-location', ref.source === 'location');
   openDialog('image-dialog');
 }
 async function presentImage(ref) {
@@ -1040,12 +1079,17 @@ async function importGallery(promise) {
   const saved = await dispatch('gallery:add', { image: image.asset, title: image.title });
   if (saved?.id) {
     selectedImage = saved.id;
-    if (charactersTab === 'gallery') renderGallery();
+    if (charactersTab === 'gallery') selectGallerySection('images');
   }
 }
 $('show-sheets').onclick = () => selectCharacters('sheets');
 $('show-gallery').onclick = () => selectCharacters('gallery');
 $('show-notes').onclick = () => selectCharacters('notes');
+$('gallery-show-images').onclick = () => selectGallerySection('images');
+$('gallery-show-locations').onclick = () => selectGallerySection('locations');
+addEventListener('welcome-illustration-changed', () => {
+  if (charactersTab === 'gallery' && gallerySection === 'locations') locationGallery?.render();
+});
 $('import-gallery').onclick = () => importGallery(api.importFile('image'));
 $('paste-gallery').onclick = () => importGallery(api.pasteImage());
 $('gallery').addEventListener('dragover', e => e.preventDefault());
@@ -2581,7 +2625,7 @@ function applyWindowPatch(patch) {
   if (metadata('presentation')) renderPresentation();
   if (updated('bookmarks') && $('bookmarks-dialog').open) renderBookmarks();
   if (updated('library') && $('library-dialog').open) renderLibrary();
-  if ((updated('gallery') || metadata('recentImages')) && charactersTab === 'gallery') renderGallery();
+  if ((updated('gallery') || metadata('recentImages', 'presentation')) && charactersTab === 'gallery') renderGallery();
   if (updated('story') && charactersTab === 'notes') storyBoard.render();
   if (!detachedPanel && (before.layout.mode !== next.layout.mode ||
       updated('scenes') || metadata('campaigns', 'detached'))) sessionTools.render();

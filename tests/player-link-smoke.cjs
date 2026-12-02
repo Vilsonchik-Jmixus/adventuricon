@@ -66,6 +66,11 @@ async function main() {
     await expect(surface.locator('#presented-image')).toBeVisible();
     await expect(surface.locator('#map-turn-order')).toBeVisible();
     await expect(image).not.toHaveAttribute('src', mapFrame);
+    const galleryFrame = await image.getAttribute('src');
+    assert.equal((await master.evaluate(() => dm.showPlayers('location', 'city-metro'))).ok, true);
+    await expect(surface.locator('#presented-image')).toHaveAttribute('src', /\/locations\/city-metro\.webp$/);
+    await expect.poll(() => surface.locator('#presented-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(900);
+    await expect(image).not.toHaveAttribute('src', galleryFrame);
     await master.click('#player-settings');
     const first = await image.getAttribute('src');
     await master.check('#toggle-player-blackout');
@@ -81,6 +86,6 @@ async function main() {
   } finally {
     await app.close();
   }
-  console.log('PASS: player link, QR, authorized browser frames, blackout, copy and stop.');
+  console.log('PASS: player link, QR, authorized browser frames, imported and built-in artwork, blackout, copy and stop.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -187,6 +187,9 @@ body.detached .release-actions { display: none; }
 .release-log-heading h2 { margin: 0; }
 .release-log-heading button { min-width: 30px; min-height: 30px; }
 .release-log-content { display: grid; gap: 8px; padding: 12px; }
+.release-log-search { color: var(--muted); font-weight: 600; }
+.release-log-search input { font: inherit; font-weight: 400; }
+#release-log-entries { display: grid; gap: 8px; }
 #release-log-art {
   display: block;
   width: 100%;
@@ -239,7 +242,7 @@ body.detached .release-actions { display: none; }
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.release-entry:first-of-type .release-version { background: var(--mint); color: var(--theme-on-accent, var(--bg)); }
+.release-entry[data-current] .release-version { background: var(--mint); color: var(--theme-on-accent, var(--bg)); }
 .release-changes {
   margin: 0;
   padding: 3px 14px 12px 29px;

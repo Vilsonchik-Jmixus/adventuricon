@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="dice.css">
   <link rel="stylesheet" href="map-tools.css">
   <link rel="stylesheet" href="interface.css">
+  <link rel="stylesheet" href="locations.css">
 </head>
 <body>
   <header class="appbar">
@@ -223,21 +224,41 @@
       </div>
       <div id="sheet-content" class="panel-content site-content"><div class="browser-toolbar"><button data-remote="characters:back" title="Назад" data-pixel-icon="undo" aria-label="Назад"></button><button data-remote="characters:reload" title="Обновить" data-pixel-icon="repeat" aria-label="Обновить"></button><span>Long Story Short</span><div class="page-zoom" role="group" aria-label="Масштаб Long Story Short"><button type="button" data-remote="characters:zoom-out" aria-label="Уменьшить масштаб">−</button><button type="button" id="sheets-zoom" data-remote="characters:zoom-reset" aria-label="Сбросить масштаб Long Story Short до 100%">100%</button><button type="button" data-remote="characters:zoom-in" aria-label="Увеличить масштаб">+</button></div><button data-remote="characters:external" title="Открыть в браузере" data-pixel-icon="external" aria-label="Открыть в браузере"></button></div><div class="remote-surface" data-remote-surface="characters"><div class="site-empty"><h2>Листы персонажей</h2><button data-remote="characters:home" data-pixel-icon="external">Открыть Long Story Short</button></div></div></div>
       <div id="gallery" class="panel-content gallery" hidden>
-        <div class="gallery-tools">
-          <button id="import-gallery" class="small-button" data-pixel-icon="image">Изображение</button>
-          <button id="paste-gallery" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
-        </div>
-        <div id="gallery-empty" class="empty-state illustrated-empty"><span data-pixel-icon="image" aria-hidden="true"></span><p>Перетащи сюда изображение или вставь из буфера.</p></div>
-        <div id="gallery-preview" class="gallery-preview" hidden>
-          <button id="enlarge-gallery" class="preview-image" aria-label="Увеличить выбранное изображение"><img id="gallery-image" alt=""></button>
-          <div class="gallery-caption">
-            <strong id="gallery-title"></strong>
-            <button id="rename-gallery" class="quiet" title="Переименовать" aria-label="Переименовать" data-pixel-icon="pen"></button>
-            <button id="remove-gallery" class="quiet" title="Убрать из галереи" aria-label="Убрать из галереи" data-pixel-icon="trash"></button>
+        <div class="gallery-bar">
+          <div class="gallery-tabs" role="group" aria-label="Разделы галереи">
+            <button id="gallery-show-images" type="button" data-pixel-icon="image" aria-controls="gallery-imported" aria-pressed="true">Мои изображения</button>
+            <button id="gallery-show-locations" type="button" data-pixel-icon="scene" aria-controls="location-tools location-library" aria-pressed="false">Заготовки</button>
           </div>
-          <button id="present-gallery" class="primary-button" data-pixel-icon="eye">Показать игрокам</button>
+          <div id="location-tools" hidden>
+            <label class="location-category" for="location-category">Категория<select id="location-category"></select></label>
+            <strong id="location-title" aria-live="polite"></strong>
+            <div class="location-actions">
+              <button id="present-location" type="button" class="primary-button" data-pixel-icon="eye">Показать игрокам</button>
+              <button id="welcome-location" type="button" data-pixel-icon="star" title="Установить как иллюстрацию приветствия">На заставку</button>
+            </div>
+          </div>
         </div>
-        <div id="gallery-list" class="gallery-list" aria-label="Изображения"></div>
+        <div id="gallery-imported" class="gallery-section">
+          <div class="gallery-tools">
+            <button id="import-gallery" class="small-button" data-pixel-icon="image">Изображение</button>
+            <button id="paste-gallery" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
+          </div>
+          <div id="gallery-empty" class="empty-state illustrated-empty"><span data-pixel-icon="image" aria-hidden="true"></span><p>Перетащи сюда изображение или вставь из буфера.</p></div>
+          <div id="gallery-preview" class="gallery-preview" hidden>
+            <button id="enlarge-gallery" class="preview-image" aria-label="Увеличить выбранное изображение"><img id="gallery-image" alt=""></button>
+            <div class="gallery-caption">
+              <strong id="gallery-title"></strong>
+              <button id="rename-gallery" class="quiet" title="Переименовать" aria-label="Переименовать" data-pixel-icon="pen"></button>
+              <button id="remove-gallery" class="quiet" title="Убрать из галереи" aria-label="Убрать из галереи" data-pixel-icon="trash"></button>
+            </div>
+            <button id="present-gallery" class="primary-button" data-pixel-icon="eye">Показать игрокам</button>
+          </div>
+          <div id="gallery-list" class="gallery-list" aria-label="Изображения"></div>
+        </div>
+        <div id="location-library" class="gallery-section" hidden>
+          <button id="enlarge-location" class="preview-image" type="button" aria-label="Увеличить выбранную локацию"><img id="location-image" alt="" decoding="async"></button>
+          <div id="location-list" class="gallery-list location-list" role="group" aria-label="Готовые локации"></div>
+        </div>
         <div id="gallery-history" class="gallery-history" hidden>
           <strong>Недавно показывали</strong>
           <div id="gallery-recent" class="gallery-list"></div>
@@ -482,35 +503,11 @@
     </div>
     <div class="release-log-content">
       <img id="release-log-art" width="1280" height="557" alt="" decoding="async">
-      <details class="release-entry" open>
-        <summary><span class="release-version">9.0</span><strong>Новый облик Адвентурикона</strong></summary>
-        <ul class="release-changes">
-          <li><b>Интерфейс.</b> В трекере видно, как начать бой и передать ход. Для измерений, зон и подготовки появились свои пиксельные значки. Настройки разделены по задачам.</li>
-          <li><b>Заставки.</b> В оформлении можно выбрать «Кабинет картографа» или «Таверну».</li>
-          <li><b>История версий.</b> Раздел «Что нового» доступен из шапки и с экрана приветствия. Описания выпусков хранятся в приложении и читаются без интернета.</li>
-          <li><b>Производительность.</b> Трекер переиспользует карточки участников при поиске и смене хода. Иллюстрация журнала загружается при открытии.</li>
-        </ul>
-      </details>
-      <details class="release-entry">
-        <summary><span class="release-version">8.0</span><strong>Свои сайты, правила и зоны</strong></summary>
-        <ul class="release-changes">
-          <li>Кампании получили настраиваемые вкладки с сайтами и профили со своими единицами карты, ресурсом и состояниями.</li>
-          <li>Зоны на карте показывают подсказку мастеру, воспроизводят звук или открывают дверь при входе жетона.</li>
-          <li>Инструменты карты собраны в четыре группы. Ускорена отрисовка исследованной области тумана.</li>
-        </ul>
-      </details>
-      <details class="release-entry">
-        <summary><span class="release-version">7.0.1</span><strong>Ускорение карты и показа</strong></summary>
-        <ul class="release-changes">
-          <li>При движении жетона сохраняется расчёт обзора неподвижных участников. Показ по ссылке переиспользует кадр, пока изображение остаётся прежним.</li>
-        </ul>
-      </details>
-      <details class="release-entry">
-        <summary><span class="release-version">7.0</span><strong>Карта по локальной ссылке</strong></summary>
-        <ul class="release-changes">
-          <li>Игроки могут открыть карту и показанные иллюстрации в браузере по ссылке или QR-коду, подключившись к той же локальной сети.</li>
-        </ul>
-      </details>
+      <label class="release-log-search" for="release-log-search">Поиск по выпускам
+        <input id="release-log-search" type="search" placeholder="Например, 5.2.1 или туман">
+      </label>
+      <div id="release-log-entries"></div>
+      <p id="release-log-empty" class="empty-state" role="status" hidden>По этому запросу нет выпусков.</p>
     </div>
   </dialog>
   <dialog id="screen-settings-dialog" aria-labelledby="screen-settings-title">
@@ -530,10 +527,7 @@
             <label><input type="checkbox" data-screen-option="motion"> Уменьшить анимацию</label>
           </div>
           <label>Иллюстрация на заставке
-            <select id="welcome-illustration">
-              <option value="study">Кабинет картографа</option>
-              <option value="tavern">Таверна</option>
-            </select>
+            <select id="welcome-illustration"></select>
           </label>
           <button type="button" id="preview-welcome" class="small-button" data-pixel-icon="eye">Показать приветствие</button>
         </fieldset>
@@ -788,6 +782,8 @@
   <script src="map-geometry.js"></script>
   <script src="map-artwork.js"></script>
   <script src="map-terrain.js"></script>
+  <script src="locations.js"></script>
+  <script src="release-history.js"></script>
   <script src="ambience.js"></script>
   <script src="story.js"></script>
   <script src="session.js"></script>

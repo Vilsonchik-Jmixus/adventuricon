@@ -4,12 +4,26 @@ const ambience = (() => {
   function readAppearance() {
     try { return JSON.parse(localStorage.getItem(storageKey)); } catch { return null; }
   }
+  function welcomeIllustration() {
+    return Locations.get(readAppearance()?.illustration) ?? Locations.get('study');
+  }
+  function setWelcomeIllustration(id) {
+    if (!Locations.get(id)) return false;
+    try { localStorage.setItem(storageKey, JSON.stringify({ ...readAppearance(), illustration: id })); }
+    catch { return false; }
+    dispatchEvent(new Event('welcome-illustration-changed'));
+    return true;
+  }
   function applyMotion(preferences) {
     document.documentElement.toggleAttribute('data-reduced-motion', preferences?.motion === true);
   }
   const motionReduced = () => reducedMotion.matches || document.documentElement.hasAttribute('data-reduced-motion');
   applyMotion(readAppearance());
-  addEventListener('storage', event => { if (event.key === storageKey) applyMotion(readAppearance()); });
+  addEventListener('storage', event => {
+    if (event.key !== storageKey) return;
+    applyMotion(readAppearance());
+    dispatchEvent(new Event('welcome-illustration-changed'));
+  });
   const tips = [
     'Shift + щелчок подсвечивает точку на карте игрокам.',
     'Правый щелчок по жетону открывает состояния бойца.',
@@ -66,7 +80,13 @@ const ambience = (() => {
     const options = settings.querySelectorAll('[data-screen-option]');
     const saved = readAppearance();
     const preferences = { welcome: saved?.welcome !== false, sound: saved?.sound !== false,
-      tips: saved?.tips !== false, motion: saved?.motion === true, illustration: saved?.illustration === 'tavern' ? 'tavern' : 'study' };
+      tips: saved?.tips !== false, motion: saved?.motion === true };
+    illustration.replaceChildren(...Locations.groups.map(group => {
+      const optionGroup = document.createElement('optgroup');
+      optionGroup.label = group.title;
+      optionGroup.append(...group.scenes.map(scene => new Option(scene.title, scene.id)));
+      return optionGroup;
+    }));
     let tipIndex = 0, tipTimer, fadeTimer;
 
     function stopSound() {
@@ -112,7 +132,6 @@ const ambience = (() => {
     function renderPreferences() {
       applyMotion(preferences);
       options.forEach(input => { input.checked = preferences[input.dataset.screenOption]; });
-      illustration.value = preferences.illustration;
       soundButton.setAttribute('aria-pressed', String(preferences.sound));
       get('welcome-sound-label').textContent = preferences.sound ? 'Звук вкл.' : 'Звук выкл.';
       tip.hidden = !preferences.tips;
@@ -121,14 +140,13 @@ const ambience = (() => {
 
     function setPreference(key, value) {
       preferences[key] = value;
-      try { localStorage.setItem(storageKey, JSON.stringify(preferences)); } catch {}
+      try { localStorage.setItem(storageKey, JSON.stringify({ ...readAppearance(), ...preferences })); } catch {}
       if (key === 'sound' && !value) stopSound();
       renderPreferences();
     }
 
     function showWelcome() {
-      get('welcome-art-image').src = preferences.illustration === 'tavern'
-        ? 'assets/welcome-tavern.webp' : 'assets/welcome-cartographer.webp';
+      get('welcome-art-image').src = welcomeIllustration().image;
       openDialog(welcome.id);
       if (preferences.sound) playSound();
     }
@@ -139,7 +157,14 @@ const ambience = (() => {
     options.forEach(input => {
       input.onchange = () => setPreference(input.dataset.screenOption, input.checked);
     });
-    illustration.onchange = () => setPreference('illustration', illustration.value);
+    const renderIllustration = () => { illustration.value = welcomeIllustration().id; };
+    addEventListener('welcome-illustration-changed', renderIllustration);
+    illustration.onchange = () => {
+      if (!setWelcomeIllustration(illustration.value)) {
+        renderIllustration();
+        showTip('Не удалось сохранить заставку.');
+      }
+    };
     soundButton.onclick = () => {
       setPreference('sound', !preferences.sound);
       if (preferences.sound) playSound();
@@ -150,8 +175,9 @@ const ambience = (() => {
     reducedMotion.addEventListener('change', scheduleTip);
     renderTip();
     renderPreferences();
+    renderIllustration();
     if (showAtStart && preferences.welcome) showWelcome();
   }
 
-  return { combat, fadeImage, start, motionReduced };
+  return { combat, fadeImage, start, motionReduced, welcomeIllustration, setWelcomeIllustration };
 })();
