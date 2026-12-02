@@ -15,7 +15,11 @@ async function main() {
   let app = await launch();
   try {
     let master = await app.firstWindow();
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(940, 720));
+    await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      window.setSize(940, 680);
+      window.webContents.setZoomFactor(1.25);
+    });
     const errors = [];
     master.on('pageerror', error => errors.push(error.message));
     await expect(master.locator('#location-list img')).toHaveCount(0);
@@ -45,12 +49,14 @@ async function main() {
 
     await category.selectOption('modern');
     await master.locator('[data-location-id="museum-hall"]').click();
-    const toolbarStaysVisible = await master.locator('#present-location').evaluate(button => {
-      const { top, bottom } = button.getBoundingClientRect();
-      const gallery = button.closest('#gallery').getBoundingClientRect();
-      return top >= gallery.top && bottom <= gallery.bottom;
+    await expect(master.locator('#location-title')).toHaveText('Зал музея');
+    const layout = await master.evaluate(() => {
+      const { bottom: toolbarBottom } = document.querySelector('.gallery-bar').getBoundingClientRect();
+      const content = document.getElementById('gallery-scroll');
+      return { scrolled: content.scrollTop > 0, separated: toolbarBottom <= content.getBoundingClientRect().top };
     });
-    assert.ok(toolbarStaysVisible, 'Show remains within the gallery after selecting a scene near the bottom');
+    assert.deepEqual(layout, { scrolled: true, separated: true }, 'The toolbar stays above the thumbnails when scrolled');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
     await master.locator('[data-location-id="city-metro"]').click();
     await expect(master.locator('#location-title')).toHaveText('Станция метро');
     await expect(master.locator('[data-location-id="city-metro"]')).toHaveAttribute('aria-pressed', 'true');
@@ -60,7 +66,7 @@ async function main() {
         BrowserWindow.getAllWindows()[0].setSize(1420, 900);
         BrowserWindow.getAllWindows()[0].showInactive();
       });
-      await master.locator('#gallery').evaluate(gallery => { gallery.scrollTop = 0; });
+      await master.locator('#gallery-scroll').evaluate(gallery => { gallery.scrollTop = 0; });
       await master.locator('[data-panel="characters"]').screenshot({ path: path.join(directory, 'gallery.png'), animations: 'disabled' });
     }
 

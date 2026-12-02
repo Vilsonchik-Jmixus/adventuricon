@@ -1004,7 +1004,7 @@ function selectGallerySection(section) {
   $('location-library').hidden = !builtIn;
   $('gallery-show-images').setAttribute('aria-pressed', String(!builtIn));
   $('gallery-show-locations').setAttribute('aria-pressed', String(builtIn));
-  $('gallery').scrollTop = 0;
+  $('gallery-scroll').scrollTop = 0;
   renderGallery();
 }
 function selectedGalleryImage() {

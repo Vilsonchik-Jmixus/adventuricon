@@ -1,13 +1,20 @@
-.gallery { scroll-padding-block-start: 42px; }
-.gallery:has(#location-tools:not([hidden])) { scroll-padding-block-start: 148px; }
+.gallery { overflow: hidden; }
 .gallery-bar {
-  position: sticky;
-  z-index: 1;
-  top: -8px;
+  max-height: 65%;
+  overflow: auto;
   padding-block: 4px 7px;
   background: var(--wood);
   border-bottom: 1px solid var(--line);
 }
+#gallery-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+#gallery-scroll > * { flex-shrink: 0; }
 .gallery-tabs {
   display: flex;
   flex-wrap: wrap;

@@ -238,30 +238,32 @@
             </div>
           </div>
         </div>
-        <div id="gallery-imported" class="gallery-section">
-          <div class="gallery-tools">
-            <button id="import-gallery" class="small-button" data-pixel-icon="image">Изображение</button>
-            <button id="paste-gallery" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
-          </div>
-          <div id="gallery-empty" class="empty-state illustrated-empty"><span data-pixel-icon="image" aria-hidden="true"></span><p>Перетащи сюда изображение или вставь из буфера.</p></div>
-          <div id="gallery-preview" class="gallery-preview" hidden>
-            <button id="enlarge-gallery" class="preview-image" aria-label="Увеличить выбранное изображение"><img id="gallery-image" alt=""></button>
-            <div class="gallery-caption">
-              <strong id="gallery-title"></strong>
-              <button id="rename-gallery" class="quiet" title="Переименовать" aria-label="Переименовать" data-pixel-icon="pen"></button>
-              <button id="remove-gallery" class="quiet" title="Убрать из галереи" aria-label="Убрать из галереи" data-pixel-icon="trash"></button>
+        <div id="gallery-scroll">
+          <div id="gallery-imported" class="gallery-section">
+            <div class="gallery-tools">
+              <button id="import-gallery" class="small-button" data-pixel-icon="image">Изображение</button>
+              <button id="paste-gallery" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
             </div>
-            <button id="present-gallery" class="primary-button" data-pixel-icon="eye">Показать игрокам</button>
+            <div id="gallery-empty" class="empty-state illustrated-empty"><span data-pixel-icon="image" aria-hidden="true"></span><p>Перетащи сюда изображение или вставь из буфера.</p></div>
+            <div id="gallery-preview" class="gallery-preview" hidden>
+              <button id="enlarge-gallery" class="preview-image" aria-label="Увеличить выбранное изображение"><img id="gallery-image" alt=""></button>
+              <div class="gallery-caption">
+                <strong id="gallery-title"></strong>
+                <button id="rename-gallery" class="quiet" title="Переименовать" aria-label="Переименовать" data-pixel-icon="pen"></button>
+                <button id="remove-gallery" class="quiet" title="Убрать из галереи" aria-label="Убрать из галереи" data-pixel-icon="trash"></button>
+              </div>
+              <button id="present-gallery" class="primary-button" data-pixel-icon="eye">Показать игрокам</button>
+            </div>
+            <div id="gallery-list" class="gallery-list" aria-label="Изображения"></div>
           </div>
-          <div id="gallery-list" class="gallery-list" aria-label="Изображения"></div>
-        </div>
-        <div id="location-library" class="gallery-section" hidden>
-          <button id="enlarge-location" class="preview-image" type="button" aria-label="Увеличить выбранную локацию"><img id="location-image" alt="" decoding="async"></button>
-          <div id="location-list" class="gallery-list location-list" role="group" aria-label="Готовые локации"></div>
-        </div>
-        <div id="gallery-history" class="gallery-history" hidden>
-          <strong>Недавно показывали</strong>
-          <div id="gallery-recent" class="gallery-list"></div>
+          <div id="location-library" class="gallery-section" hidden>
+            <button id="enlarge-location" class="preview-image" type="button" aria-label="Увеличить выбранную локацию"><img id="location-image" alt="" decoding="async"></button>
+            <div id="location-list" class="gallery-list location-list" role="group" aria-label="Готовые локации"></div>
+          </div>
+          <div id="gallery-history" class="gallery-history" hidden>
+            <strong>Недавно показывали</strong>
+            <div id="gallery-recent" class="gallery-list"></div>
+          </div>
         </div>
       </div>
       <div id="story" class="panel-content story" hidden>
