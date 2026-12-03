@@ -139,6 +139,10 @@ let app;
     const center = new DOMPoint(view.scrollLeft + view.clientWidth / 2, view.scrollTop + view.clientHeight / 2).matrixTransform(transform.inverse());
     return [Math.round(center.x / 12), Math.round(center.y / 12)];
   })).toEqual([132, 158]);
+  await expect.poll(() => {
+    try { return JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8')).boards[0].map.playerRotation; }
+    catch { return null; }
+  }).toBe(270);
   const saved = JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8'));
   assert.deepEqual([saved.boards[0].map.rotation, saved.boards[0].map.playerRotation], [90, 270]);
   await master.click('#player-settings');

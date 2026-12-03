@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const tar = require('tar');
 const { initialState, migrateState } = require('./model.cjs');
+const { prepareBundle, bundleMedia, mergeBundle, bundleState } = require('./asset-bundles.cjs');
 
 const mainId = 'main';
 const assetPattern = /^[a-f0-9-]+\.(?:png|jpg|jpeg|webp|gif|mp3|wav|ogg|m4a|mp4|webm|flac)$/i;
@@ -100,17 +101,20 @@ function createCampaignStore(root) {
     if (!index.profiles.some(entry => entry.id === id)) throw new Error('Кампания не найдена');
     save({ ...index, profiles: index.profiles.map(entry => entry.id === id ? { ...entry, name: tidyName(name, entry.name) } : entry) });
   }
-  async function exportArchive(destination, state) {
+  async function exportArchive(destination, state, bundle) {
     const source = paths(index.active);
+    const name = index.profiles.find(entry => entry.id === index.active).name;
     const directory = await fsp.mkdtemp(path.join(root, '.campaign-export-'));
     const output = destination + `.${randomUUID()}.tmp`;
     try {
-      const name = index.profiles.find(entry => entry.id === index.active).name;
-      await fsp.writeFile(path.join(directory, 'campaign.json'), JSON.stringify(state));
-      await fsp.writeFile(path.join(directory, 'manifest.json'), JSON.stringify({ format: 1, name }));
+      const manifest = { format: 1, name, ...(bundle && { type: 'bundle', boards: bundle.boards.length, battles: bundle.battles.length }) };
+      await fsp.writeFile(path.join(directory, 'campaign.json'), encodeCampaign(state));
+      await fsp.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
       await fsp.mkdir(path.join(directory, 'assets'));
+      const wanted = bundle && bundleMedia(bundle);
       const media = (await fsp.readdir(source.assets, { withFileTypes: true }))
-        .filter(entry => entry.isFile() && assetPattern.test(entry.name)).map(entry => `assets/${entry.name}`);
+        .filter(entry => entry.isFile() && assetPattern.test(entry.name) && (!wanted || wanted.has(entry.name)))
+        .map(entry => `assets/${entry.name}`);
       for (const file of media) {
         const from = path.join(source.directory, file), to = path.join(directory, file);
         await fsp.link(from, to).catch(() => fsp.copyFile(from, to));
@@ -122,10 +126,8 @@ function createCampaignStore(root) {
       await fsp.rm(directory, { recursive: true, force: true });
     }
   }
-  async function importArchive(file) {
-    const id = randomUUID(), target = paths(id);
-    await fsp.mkdir(target.assets, { recursive: true });
-    try {
+  async function readArchive(file, target, type) {
+      await fsp.mkdir(target.assets, { recursive: true });
       const seen = new Set();
       let invalid = false, bytes = 0;
       await tar.extract({ cwd: target.directory, file, strict: true, filter: (name, entry) => {
@@ -144,14 +146,20 @@ function createCampaignStore(root) {
       } });
       if (invalid) throw new Error('Архив содержит неподдерживаемые файлы');
       const manifest = JSON.parse(await fsp.readFile(path.join(target.directory, 'manifest.json'), 'utf8'));
-      if (manifest.format !== 1) throw new Error('Неподдерживаемая версия архива');
+      if (manifest.format !== 1 || (manifest.type ?? 'campaign') !== type) throw new Error('Неподдерживаемый тип архива');
       const state = migrateState(JSON.parse(await fsp.readFile(target.file, 'utf8'), (key, value) => {
         if ((key === 'id' || key.endsWith('Id')) && value != null && !/^[a-z0-9_-]{1,128}$/i.test(value)) {
           throw new Error('Архив содержит повреждённые идентификаторы');
         }
         return value;
       }));
-      writeJSON(target.file, state);
+      return { manifest, state };
+  }
+  async function importArchive(file) {
+    const id = randomUUID(), target = paths(id);
+    try {
+      const { state, manifest } = await readArchive(file, target, 'campaign');
+      writeJSON(target.file, state, encodeCampaign);
       await fsp.rm(path.join(target.directory, 'manifest.json'));
       return register(id, tidyName(manifest.name, 'Кампания') + ' · копия');
     } catch (error) {
@@ -159,7 +167,39 @@ function createCampaignStore(root) {
       throw error;
     }
   }
-  return { get index() { return index; }, load, select, create, rename, exportArchive, importArchive };
+  function exportBundle(destination, state, kind, ids) {
+    const bundle = prepareBundle(state, kind, ids);
+    return exportArchive(destination, bundleState(bundle), bundle);
+  }
+  async function importBundle(file, getState, install) {
+    const destination = paths(index.active);
+    const directory = await fsp.mkdtemp(path.join(root, '.bundle-import-'));
+    const target = { directory, assets: path.join(directory, 'assets'), file: path.join(directory, 'campaign.json') };
+    const media = new Map(), copied = [];
+    try {
+      const { state, manifest } = await readArchive(file, target, 'bundle');
+      const count = (value, array) => Number.isInteger(value) && value >= 0 && value <= array.length;
+      if (!count(manifest.boards, state.boards) || !count(manifest.battles, state.battles)) throw new Error('Список материалов повреждён');
+      const bundle = { boards: state.boards.slice(0, manifest.boards), battles: state.battles.slice(0, manifest.battles),
+        scenes: state.scenes, gallery: state.gallery, library: state.library, tracks: state.music.tracks,
+        notes: state.story.notes, links: state.story.links };
+      for (const asset of bundleMedia(bundle)) {
+        if (typeof asset !== 'string' || !assetPattern.test(asset)) throw new Error('Имя файла в наборе повреждено');
+        const name = randomUUID() + path.extname(asset);
+        const to = path.join(destination.assets, name);
+        await fsp.copyFile(path.join(target.assets, asset), to, fs.constants.COPYFILE_EXCL);
+        copied.push(to);
+        media.set(asset, name);
+      }
+      const next = mergeBundle(getState(), bundle, media);
+      await install(next);
+      return { maps: bundle.boards.length, scenes: bundle.scenes.length, actors: bundle.library.length };
+    } catch (error) {
+      await Promise.allSettled(copied.map(file => fsp.rm(file, { force: true })));
+      throw error;
+    } finally { await fsp.rm(directory, { recursive: true, force: true }); }
+  }
+  return { get index() { return index; }, load, select, create, rename, exportArchive, importArchive, exportBundle, importBundle };
 }
 
 module.exports = { createCampaignStore, writeJSON, encodeCampaign, assetPattern };

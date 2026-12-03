@@ -181,6 +181,12 @@ async function main() {
   await expect(playerStroke).toHaveCount(1);
   await expect.poll(async () => (await state(master)).tokens[0].col).toBe(2);
   await expect(master.locator('.scene-item-name')).toHaveText('Кованый ключ');
+  await expect.poll(() => {
+    try {
+      const state = JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8'));
+      return state.boards.find(board => board.id === dungeon)?.drawings[0]?.color;
+    } catch { return null; }
+  }).toBe('#e7354c');
   const saved = JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8'));
   assert.equal(saved.boards.find(board => board.id === dungeon).tokens[0].col, 2);
   assert.equal(saved.boards.find(board => board.id === dungeon).drawings[0].color, '#e7354c');

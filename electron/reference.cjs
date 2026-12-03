@@ -31,7 +31,7 @@ function searchUrl(value, rulesOnly) {
     return url;
   }
   const url = new URL(WEB_HOME);
-  url.searchParams.set('q', rulesOnly ? `site:dnd.su ${phrase}` : phrase);
+  url.searchParams.set('q', rulesOnly ? `site:${typeof rulesOnly === 'string' ? rulesOnly : 'dnd.su'} ${phrase}` : phrase);
   url.searchParams.set('kl', 'ru-ru');
   return url.href;
 }
@@ -45,4 +45,14 @@ function normalizeSites(value) {
   }
   return { showRules: value?.showRules !== false, showSheets: value?.showSheets !== false, sites };
 }
-module.exports = { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl, normalizeSites };
+function profileSites(state) {
+  const { rules, sites } = state;
+  const legacy = rules.dnd || rules.id === 'custom';
+  return {
+    info: rules.reference ?? (legacy && sites.showRules ? { title: 'dnd.su', url: DND_HOME, icon: 'book', links: REFERENCE_LINKS } : null),
+    characters: rules.sheets ?? (legacy && sites.showSheets ? {
+      title: 'Long Story Short', url: 'https://longstoryshort.app/characters/list/', icon: 'people', links: []
+    } : null),
+  };
+}
+module.exports = { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl, normalizeSites, profileSites };

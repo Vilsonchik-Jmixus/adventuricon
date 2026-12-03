@@ -1,7 +1,7 @@
 {
   "name": "interactive-dm-screen",
-  "version": "9.1.0",
-  "description": "Адвентурикон — рабочий стол ведущего D&D",
+  "version": "10.0.0",
+  "description": "Адвентурикон — рабочий стол ведущего настольных ролевых игр",
   "main": "electron/main.cjs",
   "author": "Vilsonchik-Jmixus",
   "license": "MIT",

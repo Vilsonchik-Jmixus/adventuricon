@@ -138,7 +138,18 @@ async function main() {
     await expect(refWindow.locator('#reference-extra-tabs [data-reference-tab]')).toHaveCount(0);
     const saved = new Map(JSON.parse(await fs.readFile(path.join(env.DM_SCREEN_DATA, 'site-zoom.json'), 'utf8')));
     expect(saved.get('dnd.su')).toBe(1.1);
-    console.log('PASS: browser zoom, detached window, independent tab history, and site zoom saved to disk.');
+    await refWindow.click('[data-reference-tab="info"]');
+    await poll(() => read(info)).toMatchObject({ visible: true, zoom: 1.1 });
+    await app.evaluate(() => {
+      const actual = global.setTimeout;
+      global.setTimeout = (callback, delay, ...args) => actual(callback, delay === 180000 ? 60 : delay, ...args);
+    });
+    await refWindow.click('[data-reference-tab="web"]');
+    await poll(() => read(info)).toBeNull();
+    await refWindow.click('[data-reference-tab="info"]');
+    await poll(() => read(info)).toMatchObject({ visible: true, zoom: 1.1 });
+    await expect(refWindow.locator('#reference-query')).toHaveAttribute('title', /95-armor-and-shields/);
+    console.log('PASS: browser zoom, detached window, independent tab history, persisted zoom and idle tab restore.');
   } finally {
     await app.close();
   }

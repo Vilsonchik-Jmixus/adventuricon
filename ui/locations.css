@@ -56,6 +56,10 @@
 #location-title { color: var(--text); font-size: 13px; }
 .location-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .location-actions button { min-height: 30px; padding: 5px 8px; }
+.location-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.location-filters input { flex: 1 1 130px; min-width: 0; }
+.location-filters button { flex: 0 1 auto; }
+:is(#favorite-location, #location-favorites)[aria-pressed="true"] { border-color: var(--mint); background: var(--raised); }
 .location-list {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
   gap: 6px;

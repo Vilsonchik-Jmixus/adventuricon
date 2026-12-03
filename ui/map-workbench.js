@@ -88,7 +88,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
   let mode, selection, editingContext, shownZones, shownExtent, shownMode, drawnMap, draft, stopDrag;
   const staticActions = [
     ['tokens', 'open-map-roster', 'Заготовки персонажей', 'people', () => get('open-library').click()],
-    ['draw', 'map-pin-note-shortcut', 'Метка заметки', 'pin', () => get('pin-map-note').click()],
+    ['scene', 'map-pin-note-shortcut', 'Метка заметки', 'pin', () => get('pin-map-note').click()],
     ['scene', 'map-scene-shortcut', 'Подготовленные сцены', 'scene', () => get('open-session-scenes').click()],
     ['scene', 'draw-map-zone', 'Нарисовать зону', 'zone', () => setMode('draw')],
     ['scene', 'edit-map-zones', 'Выбрать зону', 'cursor', () => setMode('select')],
@@ -160,6 +160,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     form.reset();
     fields.title.value = zone.title ?? '';
     fields.message.value = zone.message ?? '';
+    fields.cost.value = zone.cost ?? 1;
     fields.once.checked = zone.once !== false;
     fields.sound.value = zone.sound || '';
     fields.doorId.replaceChildren(new Option('Без двери', ''));
@@ -180,7 +181,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
   svg.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(event); } };
   form.onsubmit = async event => {
     event.preventDefault();
-    const payload = { ...selection, title: fields.title.value, message: fields.message.value, sound: fields.sound.value,
+    const payload = { ...selection, title: fields.title.value, message: fields.message.value, sound: fields.sound.value, cost: fields.cost.valueAsNumber,
       doorId: fields.doorId.value || null, once: fields.once.checked, rearm: fields.rearm.checked };
     if ((await dispatch('zone:save', payload, editingContext))?.ok) {
       closeDialog(dialog);

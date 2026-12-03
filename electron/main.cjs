@@ -8,12 +8,14 @@ const { activeView, reducer, canMoveToken } = require('./model.cjs');
 const { readCharacter } = require('./lss-import.cjs');
 const { publicDndUrl, readPublicResponse } = require('./dnd-import.cjs');
 const { ROLES, CONDITIONS, playerMapActors, effectsFor } = require('./combat-rules.cjs');
-const { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl } = require('./reference.cjs');
+const { DND_HOME, WEB_HOME, GEMINI, REFERENCE_LINKS, safeUrl, searchUrl, profileSites } = require('./reference.cjs');
 const { autoUpdater } = require('electron-updater');
 const { ReleaseUpdater, releases } = require('./release-updater.cjs');
 const { ScreenThemes, themeIcon } = require('../ui/themes.js');
 const { Locations } = require('../ui/locations.js');
-const { createCampaignStore, writeJSON, encodeCampaign, assetPattern } = require('./campaigns.cjs');
+const { createCampaignStore, writeJSON, assetPattern } = require('./campaigns.cjs');
+const { createCampaignWriter } = require('./campaign-writer.cjs');
+const { createThumbnails } = require('./thumbnails.cjs');
 const { rememberMapAction, rememberTravel, undoMapAction } = require('./map-history.cjs');
 const { defaults: shortcutDefaults, validateShortcuts, restoreShortcuts, matchShortcut } = require('../ui/shortcuts.js');
 const { searchCampaign } = require('./campaign-search.cjs');
@@ -22,6 +24,7 @@ const { audioResponse } = require('./audio-response.cjs');
 const { localAddresses, startPlayerLink } = require('./player-link.cjs');
 const { zoneSounds } = require('./zones.cjs');
 const { padAsset, sanitizeSlot, normalizeProfiles, editProfile } = require('./soundpad-profiles.cjs');
+const Geometry = require('../ui/map-geometry.js');
 const TEST = process.env.DM_SCREEN_TEST === '1';
 const mac = process.platform === 'darwin';
 const appImage = process.platform === 'linux' && !!process.env.APPIMAGE;
@@ -50,9 +53,13 @@ const padIds = new Set(pads.map(([id]) => id));
 const bundledAssets = new Set([
   'assets/demo-map.svg', 'assets/PressStart2P-Regular.ttf', 'assets/welcome-jingle.wav',
   'assets/tavern-toolbar.png', 'assets/control-pixels.svg',
+  'assets/systems-pixels.svg',
   ...Object.keys(ScreenThemes).map(themeIcon), ...Locations.paths,
 ]);
 const soundToMaster = payload => mainWindow?.webContents.send('status', { scope: 'retro-sound', ...payload });
+let configuredPrimary = {};
+const remoteHome = kind => configuredPrimary[kind]?.url ?? REMOTE[kind];
+const profileLinks = id => (configuredPrimary[id]?.links ?? []).map((link, index) => ({ ...link, id: link.id ?? 'profile-' + index }));
 function normalizeSoundPreferences(value) {
   const categories = Array.isArray(value?.categories) ? value.categories.slice(0, 32)
     .filter(name => typeof name === 'string').map(name => name.trim().slice(0, 40)).filter(Boolean) : preferenceDefaults.categories;
@@ -71,10 +78,15 @@ function saveSoundPreferences(next) {
   soundPreferences = next;
   sendAll('status', { scope: 'sound-preferences', preferences: next });
 }
-const windows = new Map(), remotes = new Map(), windowSnapshots = new WeakMap();
+const windows = new Map(), remotes = new Map(), sleepingSites = new Map(), windowSnapshots = new WeakMap();
 const publicActors = new WeakMap();
 let mainWindow, state, store, assets, quitting = false, downloadProcess = null;
 let campaigns, campaignBusy = false;
+let closingForSave = false, didFlushOnQuit = false;
+const campaignWriter = createCampaignWriter(error => {
+  console.warn('Не удалось сохранить кампанию:', error.message);
+  sendAll('status', { scope: 'save-failed', text: 'Не удалось сохранить кампанию. Проверь свободное место и доступ к папке данных.' });
+});
 const mapHistory = new Map();
 let updateStatus = app.isPackaged && !canAutoUpdate
   ? { scope: 'update', phase: 'releases', text: 'Версии на GitHub ↗' }
@@ -87,6 +99,7 @@ let recentImages = [];
 let currentTheme = 'tavern';
 let themeStore;
 const themeImages = new Map();
+const thumbnail = createThumbnails(nativeImage);
 
 function getThemeImage(id) {
   if (!themeImages.has(id)) themeImages.set(id, nativeImage.createFromPath(path.join(__dirname, '..', 'ui', themeIcon(id))));
@@ -195,6 +208,17 @@ function playerTerrain(terrain) {
 function changedFields(next, previous) {
   return Object.fromEntries(Object.entries(next).filter(([key, value]) => previous[key] !== value));
 }
+const independentPanels = {
+  music: new Set(['music', 'activeBattleId', 'activeMapId']),
+  combat: new Set(['activeBattleId', 'activeMapId', 'combatants', 'order', 'manualOrder', 'round', 'turn', 'nextTurn',
+    'acted', 'history', 'roundEvents', 'battleChoices', 'mapChoices', 'library', 'music', 'tokens', 'map', 'rules']),
+  characters: new Set(['story', 'gallery', 'rules', 'sites', 'scenes', 'activeBattleId', 'activeMapId']),
+  info: new Set(['bookmarks', 'rules', 'customTables', 'sites', 'scenes', 'library', 'activeBattleId', 'activeMapId']),
+};
+const extendedLimits = {
+  'workspace:rules': 150000, 'story:save': 125000, 'story:draw': 125000, 'map:draw': 125000,
+  'combatant:add': 60000, 'combatant:edit': 60000, 'library:save': 60000, 'table:save': 32000,
+};
 function broadcast() {
   const view = activeView(state);
   for (const w of BrowserWindow.getAllWindows()) {
@@ -207,7 +231,12 @@ function broadcast() {
         if (JSON.stringify(next[key]) === JSON.stringify(previous[key])) next[key] = previous[key];
       }
       const { state: localState, ...metadata } = changedFields(next, previous);
-      const fields = localState ? changedFields(localState, previous.state) : {};
+      let fields = localState ? changedFields(localState, previous.state) : {};
+      const panel = new URL(owner.getURL()).searchParams.get('panel');
+      const fieldsForPanel = independentPanels[panel];
+      if (fieldsForPanel && next.campaignId === previous.campaignId) {
+        fields = Object.fromEntries(Object.entries(fields).filter(([key]) => fieldsForPanel.has(key)));
+      }
       if (fields.music && previous.state.music && next.campaignId === previous.campaignId) {
         fields.music = changedFields(fields.music, previous.state.music);
       }
@@ -217,6 +246,7 @@ function broadcast() {
   }
 }
 function commit(action) {
+  if (closingForSave) throw new Error('Адвентурикон завершает сохранение');
   if (action.payload?.expectedCampaignId && campaigns.index.active !== action.payload.expectedCampaignId) {
     throw new Error('Кампания переключилась. Повтори действие.');
   }
@@ -229,10 +259,15 @@ function commit(action) {
     ? nextBattle.events.filter((item, index) => item.fired && !oldBattle.events[index]?.fired) : [];
   const board = state.boards.find(entry => entry.id === state.activeMapId);
   const after = next.boards.find(entry => entry.id === board.id);
-  const undo = after && rememberMapAction(action, board, after);
-  writeJSON(store, next, encodeCampaign);
+  let undo = after && rememberMapAction(action, board, after);
+  if (action.type === 'token:move' && oldBattle.turn === action.payload.id) {
+    const spent = (nextBattle.movementUsed ?? 0) - (oldBattle.movementUsed ?? 0);
+    if (spent > 0) undo = { ...(undo ?? { field: 'tokens', changes: [] }),
+      movement: { battleId: oldBattle.id, round: oldBattle.round, actorId: oldBattle.turn, spent } };
+  }
+  campaignWriter.save(store, next);
   state = next;
-  if (action.type === 'workspace:sites') syncReferenceSites();
+  if (action.type === 'workspace:sites' || action.type === 'workspace:rules') syncReferenceSites();
   if (action.type === 'scene:open' || action.type === 'terrain:travel') presentation = null;
   if (undo) mapHistory.set(board.id, [...(mapHistory.get(board.id) ?? []), undo].slice(-30));
   if (action.type === 'terrain:travel') {
@@ -372,7 +407,9 @@ function attachRemote(id, owner) {
     const view = new WebContentsView({ webPreferences: { partition, nodeIntegration: false, contextIsolation: true, sandbox: true,
       ...(mac ? { preload: path.join(__dirname, 'remote-zoom-preload.cjs') } : {}) } });
     view.setVisible(false);
-    record = { view, owner: null, requested: referenceTabs.get(id)?.initialUrl || REMOTE[kind], failed: false };
+    const saved = sleepingSites.get(id);
+    sleepingSites.delete(id);
+    record = { view, owner: null, requested: saved?.url ?? (referenceTabs.get(id)?.initialUrl || remoteHome(kind)), failed: false };
     remotes.set(id, record);
     const wc = view.webContents;
     wc.setZoomMode('isolated');
@@ -443,7 +480,7 @@ function attachRemote(id, owner) {
       else {
         record.failed = true;
         if (safeUrl(url)) record.requested = url;
-        view.setVisible(false);
+        setRemoteVisibility(id, false);
         reportReference();
       }
     });
@@ -459,7 +496,12 @@ function attachRemote(id, owner) {
         wc.on(event, reportReference);
       }
     }
-    loadRemote(record, record.requested);
+    if (saved?.entries.length) {
+      wc.navigationHistory.restore({ entries: saved.entries, index: saved.index }).catch(() => {
+        if (!wc.isDestroyed() && !wc.getURL() && !wc.isLoadingMainFrame() && record.requested === saved.url) loadRemote(record, saved.url);
+      });
+    } else loadRemote(record, record.requested);
+    setRemoteVisibility(id, false);
   }
   if (record.owner !== owner) {
     if (record.owner && !record.owner.isDestroyed()) record.owner.contentView.removeChildView(record.view);
@@ -467,8 +509,39 @@ function attachRemote(id, owner) {
   }
   return record.view;
 }
+function setRemoteVisibility(id, visible) {
+  const record = remotes.get(id);
+  if (!record) return;
+  const { view } = record;
+  if (!visible && record.idle && !view.getVisible()) return;
+  clearTimeout(record.idle);
+  record.idle = undefined;
+  view.setVisible(visible);
+  if (visible) return;
+  const evict = () => {
+    if (remotes.get(id) !== record || view.getVisible()) return;
+    const wc = view.webContents;
+    if (wc.isDestroyed()) return;
+    if (wc.isLoadingMainFrame() || wc.isCurrentlyAudible()) {
+      record.idle = setTimeout(evict, 60_000);
+      record.idle.unref();
+      return;
+    }
+    const nav = wc.navigationHistory;
+    const current = nav.getActiveIndex(), start = Math.max(0, current - 20);
+    const all = nav.getAllEntries().slice(start, start + 40);
+    const entries = all.every(item => safeUrl(item.url)) ? all : [];
+    const url = record.failed ? record.requested : safeUrl(wc.getURL()) || record.requested;
+    const title = record.failed ? '' : wc.getTitle();
+    disposeRemote(id);
+    sleepingSites.set(id, { entries, index: Math.max(0, current - start), url, title });
+    reportReference();
+  };
+  record.idle = setTimeout(evict, id === 'characters' ? 15 * 60_000 : 3 * 60_000);
+  record.idle.unref();
+}
 function selectReferenceTab(id) {
-  if (referenceTab !== id) remotes.get(referenceTab)?.view.setVisible(false);
+  if (referenceTab !== id) setRemoteVisibility(referenceTab, false);
   referenceTab = id;
 }
 function openReferenceTab(owner, kind, url, foreground = true) {
@@ -479,7 +552,7 @@ function openReferenceTab(owner, kind, url, foreground = true) {
   const id = randomUUID();
   referenceTabs.set(id, { kind, initialUrl: url });
   if (foreground) selectReferenceTab(id);
-  attachRemote(id, owner);
+  if (foreground) attachRemote(id, owner);
   reportReference();
 }
 function closeReferenceTab(owner, id) {
@@ -492,15 +565,21 @@ function closeReferenceTab(owner, id) {
   reportReference();
 }
 function disposeRemote(id) {
+  sleepingSites.delete(id);
   const record = remotes.get(id);
   if (record) {
+    clearTimeout(record.idle);
     if (record.owner && !record.owner.isDestroyed()) record.owner.contentView.removeChildView(record.view);
     remotes.delete(id);
     record.view.webContents.close();
   }
 }
 function syncReferenceSites(reset = false) {
-  const { sites, showRules, showSheets } = state.sites;
+  const { sites } = state.sites;
+  const previous = configuredPrimary;
+  configuredPrimary = profileSites(state);
+  for (const id of ['info', 'characters']) if (previous[id]?.url !== configuredPrimary[id]?.url) disposeRemote(id);
+  const showRules = !!configuredPrimary.info, showSheets = !!configuredPrimary.characters;
   const current = referenceTabs.get(referenceTab);
   const existing = new Map([...referenceTabs].filter(([, entry]) => entry.pinned).map(([id, entry]) => [entry.initialUrl, id]));
   const pinned = sites.map(site => [!reset && existing.get(site.url) || randomUUID(),
@@ -509,7 +588,7 @@ function syncReferenceSites(reset = false) {
   const tabs = [...referenceTabs].filter(([id, entry]) => !entry.pinned && !Object.hasOwn(REMOTE, id));
   for (const [id, entry] of referenceTabs) if ((entry.pinned && !keep.has(id)) || (reset && !Object.hasOwn(REMOTE, id))) disposeRemote(id);
   referenceTabs.clear();
-  if (showRules) referenceTabs.set('info', { kind: 'info' });
+  if (showRules) referenceTabs.set('info', { kind: 'info', initialUrl: configuredPrimary.info.url });
   else disposeRemote('info');
   if (!showSheets) disposeRemote('characters');
   referenceTabs.set('web', { kind: 'web' });
@@ -528,22 +607,25 @@ function referenceState() {
   const tabs = [];
   for (const [tab, { kind, initialUrl, pinned, title }] of referenceTabs) {
     const record = remotes.get(tab);
+    const saved = sleepingSites.get(tab);
     const wc = record?.view.webContents;
     const loaded = wc && !wc.isDestroyed() ? safeUrl(wc.getURL()) : null;
     pages[tab] = {
-      url: record?.failed ? record.requested : loaded || record?.requested || initialUrl || REMOTE[kind],
-      title: loaded && !record.failed ? wc.getTitle() : '',
+      url: record?.failed ? record.requested : loaded || record?.requested || saved?.url || initialUrl || remoteHome(kind),
+      title: loaded && !record.failed ? wc.getTitle() : saved?.title ?? '',
       bookmarkable: !!loaded && !record.failed && !wc.isLoadingMainFrame(),
       failed: !!record?.failed,
-      canBack: wc?.navigationHistory.canGoBack() ?? false,
-      canForward: wc?.navigationHistory.canGoForward() ?? false,
-      zoom: Math.round((record ? siteZoom.get(zoomHost(record)) ?? 1 : 1) * 100)
+      canBack: wc?.navigationHistory.canGoBack() ?? Boolean(saved?.index > 0),
+      canForward: wc?.navigationHistory.canGoForward() ?? Boolean(saved && saved.index + 1 < saved.entries.length),
+      zoom: Math.round((record ? siteZoom.get(zoomHost(record)) ?? 1 : saved?.url ? siteZoom.get(new URL(saved.url).hostname) ?? 1 : 1) * 100)
     };
     if (!Object.hasOwn(REMOTE, tab)) tabs.push({ id: tab, pinned: !!pinned, title: title || pages[tab].title || new URL(pages[tab].url).hostname });
   }
   const sheets = remotes.get('characters');
-  return { tab: referenceTab, kind: remoteKind(referenceTab), pages, tabs,
-    sheetsZoom: Math.round((sheets ? siteZoom.get(zoomHost(sheets)) ?? 1 : siteZoom.get('longstoryshort.app') ?? 1) * 100) };
+  const sheetUrl = sleepingSites.get('characters')?.url ?? configuredPrimary.characters?.url;
+  return { tab: referenceTab, kind: remoteKind(referenceTab), pages, tabs, primary: configuredPrimary,
+    links: profileLinks('info'), sheetLinks: profileLinks('characters'),
+    sheetsZoom: Math.round((sheets ? siteZoom.get(zoomHost(sheets)) ?? 1 : sheetUrl ? siteZoom.get(new URL(sheetUrl).hostname) ?? 1 : 1) * 100) };
 }
 function reportReference() {
   if (quitting || referencePending) return;
@@ -570,25 +652,31 @@ async function referenceAction(event, { action, value }) {
     return { ok: true, copied: !!query };
   }
   if (action === 'remove-bookmark') return commit({ type: 'bookmark:remove', payload: { id: value } });
+  if (action === 'table-source') {
+    const table = require('../ui/random-tables.js').get(value);
+    if (!table) throw new Error('Таблица не найдена');
+    await shell.openExternal(table.source);
+    return { ok: true };
+  }
   if (action === 'new-tab') { openReferenceTab(owner, remoteKind(referenceTab)); return { ok: true }; }
   if (action === 'close-tab') { closeReferenceTab(owner, value ?? referenceTab); return { ok: true }; }
   let tab = referenceTab, destination = null;
   const extra = !Object.hasOwn(REMOTE, tab);
   if (action === 'tab' && referenceTabs.has(value)) tab = value;
   else if (action === 'shortcut' || action === 'shortcut-tab') {
-    if (!state.sites.showRules) throw new Error('Включи dnd.su в настройках сайтов');
+    if (!configuredPrimary.info) throw new Error('Выбери справочник для профиля');
     if (!extra || remoteKind(tab) !== 'info') tab = 'info';
-    destination = REFERENCE_LINKS.find(link => link.id === value)?.url;
+    destination = profileLinks('info').find(link => link.id === value)?.url;
     if (!destination) throw new Error('Раздел не найден');
     if (action === 'shortcut-tab') { openReferenceTab(owner, 'info', destination); return { ok: true }; }
   } else if (action === 'search') {
-    destination = searchUrl(value, remoteKind(tab) === 'info');
+    destination = searchUrl(value, remoteKind(tab) === 'info' && configuredPrimary.info && new URL(configuredPrimary.info.url).hostname);
     if (!extra) tab = 'web';
   } else if (action === 'bookmark') {
     const item = state.bookmarks.find(entry => entry.id === value);
     destination = safeUrl(item?.url);
     if (!destination) throw new Error('Закладка не найдена');
-    tab = item.tab === 'info' && state.sites.showRules ? 'info' : 'web';
+    tab = item.tab === 'info' && configuredPrimary.info ? 'info' : 'web';
   } else if (!['back', 'forward', 'reload', 'external', 'save-bookmark', 'home', 'zoom-in', 'zoom-out', 'zoom-reset'].includes(action)) {
     throw new Error('Неизвестная команда справочника');
   }
@@ -600,7 +688,7 @@ async function referenceAction(event, { action, value }) {
   else if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
   else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
   else if (action === 'reload') await loadRemote(record, record.failed ? record.requested : safeUrl(wc.getURL()) || record.requested);
-  else if (action === 'home') await loadRemote(record, referenceTabs.get(tab)?.initialUrl || REMOTE[remoteKind(tab)]);
+  else if (action === 'home') await loadRemote(record, referenceTabs.get(tab)?.initialUrl || remoteHome(remoteKind(tab)));
   else if (action.startsWith('zoom-')) adjustRemoteZoom(record, action.slice(5));
   else if (action === 'external') {
     const address = safeUrl(referenceState().pages[tab].url);
@@ -639,9 +727,9 @@ function detach(id, focus = true) {
   w.on('close', () => {
     clearTimeout(timer);
     if (!quitting && id !== 'preview') commit({ type: 'layout:window', payload: { id, bounds: w.getNormalBounds() } });
-    for (const remote of remotes.values()) {
+    for (const [remoteId, remote] of remotes) {
       if (remote.owner === w && mainWindow && !mainWindow.isDestroyed()) {
-        w.contentView.removeChildView(remote.view); mainWindow.contentView.addChildView(remote.view); remote.owner = mainWindow; remote.view.setVisible(false);
+        w.contentView.removeChildView(remote.view); mainWindow.contentView.addChildView(remote.view); remote.owner = mainWindow; setRemoteVisibility(remoteId, false);
       }
     }
   });
@@ -658,9 +746,10 @@ function detach(id, focus = true) {
   }
   broadcast(); return { ok: true };
 }
-function switchCampaign(id) {
+async function switchCampaign(id) {
   if (id === campaigns.index.active) return;
   if (downloadProcess) throw new Error('Дождись завершения загрузки музыки или отмени её');
+  await campaignWriter.flushFile(store);
   const next = campaigns.select(id);
   stopPlayerLink();
   ({ state, assets, file: store } = next);
@@ -690,8 +779,8 @@ function setupIPC() {
     checkCampaign(expectedCampaignId);
     const board = state.boards.find(entry => entry.id === mapId);
     if (!board) throw new Error('Карта не найдена');
-    const { image, grid, offsetX, offsetY, demo } = board.map;
-    return { ok: true, image, grid, offsetX, offsetY, demo };
+    const { image, grid, offsetX, offsetY, demo, gridType, gridEven, color, visible, opacity } = board.map;
+    return { ok: true, image, grid, offsetX, offsetY, demo, gridType, gridEven, color, visible, opacity };
   });
   handle('event-map-doors', (_, { mapId, expectedCampaignId }) => {
     checkCampaign(expectedCampaignId);
@@ -729,7 +818,9 @@ function setupIPC() {
       mainFullscreen: event.sender === mainWindow?.webContents && mainWindow.isFullScreen(),
       conditionDefinitions: CONDITIONS, combatRoles: ROLES, referenceLinks: REFERENCE_LINKS,
       zoneSounds: playerSurface(event.sender) ? [] : zoneSounds,
-      reference: referenceState(), shortcuts, soundPreferences, activePads, soundpadPlaying, musicPosition, test: TEST, mac, theme: currentTheme, welcomeAtStart: !TEST || process.env.DM_SCREEN_WELCOME_TEST === '1' };
+      reference: referenceState(), shortcuts, soundPreferences, activePads, soundpadPlaying, musicPosition, test: TEST, mac, theme: currentTheme,
+      systemSetup: !TEST || process.env.DM_SCREEN_SYSTEM_SETUP_TEST === '1',
+      welcomeAtStart: !TEST || process.env.DM_SCREEN_WELCOME_TEST === '1' };
   });
   handle('player-link', async (event, { action, address }) => {
     if (event.sender !== mainWindow?.webContents) throw new Error('Ссылкой управляет мастер');
@@ -873,7 +964,7 @@ function setupIPC() {
     if (playerSurface(event.sender)) throw new Error('Экраном управляет мастер');
     if (!action || typeof action.type !== 'string') throw new Error('Неверная команда');
     if (action.type.startsWith('workspace:') && event.sender !== mainWindow?.webContents) throw new Error('Открой настройки в ширме');
-    const limit = ['story:save', 'story:draw', 'map:draw'].includes(action.type) ? 125000 : 10000;
+    const limit = Object.hasOwn(extendedLimits, action.type) ? extendedLimits[action.type] : 10000;
     if (JSON.stringify(action).length > limit) throw new Error('Неверная команда');
     if (['map:image', 'combatant:add', 'combatant:edit', 'library:save', 'terrain:add', 'terrain:edit-item'].includes(action.type) && action.payload?.image) assetName(action.payload.image);
     if (action.type === 'story:save' && action.payload && 'images' in action.payload) {
@@ -893,6 +984,9 @@ function setupIPC() {
     }
     if (['music:save-import', 'bookmark:add', 'bookmark:remove', 'combatant:import'].includes(action.type)) throw new Error('Команда недоступна');
     const result = commit(action);
+    if (action.type === 'scene:open' && event.sender !== mainWindow.webContents) {
+      mainWindow.webContents.send('status', { scope: 'scene-opened', id: action.payload.id });
+    }
     return action.type === 'gallery:add' ? { ...result, id: state.gallery[0].id } : result;
   });
   handle('map-undo', (_, context = {}) => {
@@ -903,35 +997,47 @@ function setupIPC() {
     if (!history?.length) return { ok: true };
     const entry = history.at(-1);
     const next = undoMapAction(state, entry);
-    writeJSON(store, next, encodeCampaign);
+    campaignWriter.save(store, next);
     state = next;
     if (entry.field === 'map') mapCameras.delete(state.activeMapId);
     history.pop();
     broadcast();
     return { ok: true };
   });
-  handle('campaign', async (event, { action, id, name }) => {
+  handle('campaign', async (event, { action, id, name, kind, ids }) => {
     if (event.sender !== mainWindow.webContents || campaignBusy) throw new Error('Дождись завершения операции с кампанией');
-    if (action === 'select') switchCampaign(id);
-    else if (action === 'create') {
-      if (downloadProcess) throw new Error('Дождись завершения загрузки музыки или отмени её');
-      switchCampaign(campaigns.create(name));
+    if (action === 'select' || action === 'create') {
+      campaignBusy = true;
+      try {
+        if (downloadProcess) throw new Error('Дождись завершения загрузки музыки или отмени её');
+        await switchCampaign(action === 'create' ? campaigns.create(name) : id);
+      } finally { campaignBusy = false; }
     } else if (action === 'rename') {
       campaigns.rename(id, name);
       broadcast();
-    } else if (action === 'export' || action === 'import') {
+    } else if (['export', 'import', 'export-bundle', 'import-bundle'].includes(action)) {
       campaignBusy = true;
       try {
-        const filters = [{ name: 'Архив кампании', extensions: ['tar.gz'] }];
-        if (action === 'export') {
-          const chosen = await dialog.showSaveDialog(mainWindow, { defaultPath: 'campaign.tar.gz', filters });
+        const bundle = action.endsWith('bundle');
+        const filters = [bundle ? { name: 'Набор Адвентурикона', extensions: ['advpack'] } : { name: 'Архив кампании', extensions: ['tar.gz'] }];
+        if (action === 'export' || action === 'export-bundle') {
+          const chosen = await dialog.showSaveDialog(mainWindow, { defaultPath: bundle ? 'materials.advpack' : 'campaign.tar.gz', filters });
           if (chosen.canceled || !chosen.filePath) return { canceled: true };
-          await campaigns.exportArchive(chosen.filePath, state);
+          if (bundle) await campaigns.exportBundle(chosen.filePath, state, kind, ids);
+          else await campaigns.exportArchive(chosen.filePath, state);
         } else {
           if (downloadProcess) throw new Error('Дождись завершения загрузки музыки или отмени её');
           const chosen = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters });
           if (chosen.canceled) return { canceled: true };
-          switchCampaign(await campaigns.importArchive(chosen.filePaths[0]));
+          if (bundle) {
+            const count = await campaigns.importBundle(chosen.filePaths[0], () => state, next => {
+              campaignWriter.save(store, next);
+              state = next;
+              broadcast();
+            });
+            return { ok: true, count };
+          }
+          await switchCampaign(await campaigns.importArchive(chosen.filePaths[0]));
         }
       } finally { campaignBusy = false; }
     } else throw new Error('Неизвестное действие кампании');
@@ -1019,15 +1125,15 @@ function setupIPC() {
     throw new Error('В буфере обмена нет изображения');
   });
   handle('detach', (_, id) => detach(id));
-  handle('show-players', (event, { source, id }) => {
-    if (event.sender === windows.get('map')?.webContents) throw new Error('Экраном управляет мастер');
+  handle('show-players', (event, { source, id, caption }) => {
+    if (playerSurface(event.sender)) throw new Error('Экраном управляет мастер');
     if (source === 'map') presentation = null;
     else {
       if (!['gallery', 'portrait', 'location'].includes(source)) throw new Error('Неизвестный источник изображения');
       const ref = { source, id };
       const image = resolveImage(ref);
       if (!image) throw new Error('Изображение не найдено');
-      presentation = image;
+      presentation = { ...image, ...(caption ? { caption: typeof caption === 'string' ? caption.trim().slice(0, 100) : '' } : {}) };
       recentImages = [ref, ...recentImages.filter(item => item.source !== source || item.id !== id)].slice(0, 12);
       if (!windows.has('map') && !windows.has('lan')) detach('map', false);
     }
@@ -1047,6 +1153,15 @@ function setupIPC() {
     mainWindow.show();
     mainWindow.focus();
     mainWindow.webContents.send('status', { scope: 'map-place', kind, id, expectedBattleId, expectedMapId });
+    return { ok: true };
+  });
+  handle('pin-note', (event, { id, expectedCampaignId }) => {
+    if (event.sender !== windows.get('characters')?.webContents || !state.story.notes.some(note => note.id === id)) {
+      throw new Error('Заметка недоступна');
+    }
+    if (expectedCampaignId !== campaigns.index.active) throw new Error('Кампания переключилась');
+    if (!TEST) { mainWindow.show(); mainWindow.focus(); }
+    mainWindow.webContents.send('status', { scope: 'map-pin-start', id });
     return { ok: true };
   });
   handle('dock', event => { const w = BrowserWindow.fromWebContents(event.sender); if (w !== mainWindow) w.close(); return { ok: true }; });
@@ -1071,7 +1186,7 @@ function setupIPC() {
     const board = state.boards.find(item => item.id === state.activeMapId);
     const original = token && board.tokens.find(item => item.combatantId === token.id);
     const movingActor = original && !original.hidden && activeView(state).mapCombatants.find(actor => actor.id === token.id);
-    const valid = movingActor && [token.col, token.row].every(n => Number.isInteger(n) && n >= 0 && n <= 2000) &&
+    const valid = movingActor && Geometry.validCell(token, board.map) &&
       canMoveToken(board, original, token.col, token.row, token.waypoints, movingActor.tokenSize);
     const message = {
       scope: 'map-preview', mapId: state.activeMapId, camera: mapCameras.get(state.activeMapId) ?? null,
@@ -1094,19 +1209,20 @@ function setupIPC() {
   ipcMain.on('remote-bounds', (event, { id, bounds }) => {
     try {
       localSender(event); if ((TEST && process.env.DM_SCREEN_REMOTE_TEST !== '1') || !remoteKind(id)) return;
-      if (id === 'characters' && !state.sites.showSheets) return;
+      if (id === 'characters' && !configuredPrimary.characters) return;
       const owner = BrowserWindow.fromWebContents(event.sender);
       if ((windows.get(remotePanelFor(id)) || mainWindow) !== owner) return;
-      if (!bounds || id !== 'characters' && id !== referenceTab) {
+      if (!bounds || bounds.width < 5 || bounds.height < 5 || id !== 'characters' && id !== referenceTab) {
         const record = remotes.get(id);
-        if (record?.owner === owner) record.view.setVisible(false);
+        if (record?.owner === owner) setRemoteVisibility(id, false);
         return;
       }
       const view = attachRemote(id, owner);
-      if (remotes.get(id).failed || bounds.width < 5 || bounds.height < 5) { view.setVisible(false); return; }
+      if (remotes.get(id).failed || bounds.width < 5 || bounds.height < 5) { setRemoteVisibility(id, false); return; }
       const [maxW, maxH] = owner.getContentSize();
       const x = Math.max(0, Math.round(bounds.x)), y = Math.max(0, Math.round(bounds.y));
-      view.setBounds({ x, y, width: Math.max(1, Math.min(maxW - x, Math.round(bounds.width))), height: Math.max(1, Math.min(maxH - y, Math.round(bounds.height))) }); view.setVisible(true);
+      view.setBounds({ x, y, width: Math.max(1, Math.min(maxW - x, Math.round(bounds.width))), height: Math.max(1, Math.min(maxH - y, Math.round(bounds.height))) });
+      setRemoteVisibility(id, true);
     } catch { /* Window may close during a resize. */ }
   });
   handle('reference-action', referenceAction);
@@ -1115,8 +1231,18 @@ function setupIPC() {
     const record = [...remotes.values()].find(item => item.view.webContents === event.sender);
     if (record?.view.getVisible()) adjustRemoteZoom(record, direction);
   });
-  handle('remote-action', async (event, { id, action }) => {
+  handle('remote-action', async (event, { id, action, value }) => {
     if (!Object.hasOwn(REMOTE, id)) throw new Error('Неизвестный сайт');
+    const owner = windows.get(remotePanelFor(id)) || mainWindow;
+    if (event.sender !== owner?.webContents) throw new Error('Открой нужное окно');
+    if (id === 'characters' && !configuredPrimary.characters) throw new Error('Сайт листов отключён');
+    if (action === 'shortcut') {
+      const link = profileLinks(id).find(link => link.id === value);
+      if (!link) throw new Error('Подраздел не найден');
+      attachRemote(id, owner);
+      return loadRemote(remotes.get(id), link.url).then(() => ({ ok: true }));
+    }
+    if (action === 'home' && !remotes.has(id)) { attachRemote(id, owner); return { ok: true }; }
     const record = remotes.get(id);
     const wc = record?.view.webContents;
     if (['zoom-in', 'zoom-out', 'zoom-reset'].includes(action)) {
@@ -1124,10 +1250,10 @@ function setupIPC() {
       adjustRemoteZoom(record, action.slice(5));
       return { ok: true };
     }
-    if (action === 'external') await shell.openExternal(safeUrl(wc?.getURL()) || REMOTE[id]);
+    if (action === 'external') await shell.openExternal(safeUrl(wc?.getURL()) || remoteHome(id));
     else if (wc && action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     else if (wc && action === 'reload') wc.reload();
-    else if (wc && action === 'home') await wc.loadURL(REMOTE[id]);
+    else if (wc && action === 'home') await wc.loadURL(remoteHome(id));
     return { ok: true };
   });
   handle('download-music', (_, p) => {
@@ -1147,7 +1273,10 @@ function setupIPC() {
     try {
       if (action === 'check') await autoUpdater.checkForUpdates();
       else if (action === 'download' && updateStatus.phase === 'available') await autoUpdater.downloadUpdate();
-      else if (action === 'install' && updateStatus.phase === 'downloaded') autoUpdater.quitAndInstall(false, true);
+      else if (action === 'install' && updateStatus.phase === 'downloaded') {
+        await campaignWriter.flush();
+        autoUpdater.quitAndInstall(false, true);
+      }
       return { ok: true };
     } catch {
       return { ok: false };
@@ -1291,6 +1420,10 @@ app.whenReady().then(async () => {
         const campaign = u.searchParams.get('campaign');
         if (campaign && campaign !== campaigns.index.active) return new Response('Not found', { status: 404 });
         file = path.join(assets, assetName(decodeURIComponent(u.pathname.slice(8))));
+        if (u.searchParams.get('thumb') === '1') {
+          const bytes = await thumbnail(file);
+          if (bytes) return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' } });
+        }
       }
       else if (u.pathname.startsWith('/soundpad/')) {
         const name = decodeURIComponent(u.pathname.slice('/soundpad/'.length));
@@ -1303,7 +1436,8 @@ app.whenReady().then(async () => {
           'shortcuts.js', 'campaign-tools.js', 'campaign-tools.css', 'sound-library.js', 'retro-audio.js', 'sound-tools.js', 'sound-tools.css',
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
           'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
-          'locations.js', 'locations.css', 'release-history.js'];
+          'locations.js', 'locations.css', 'release-history.js', 'system-catalog.js', 'system-editor.js', 'random-tables.js',
+          'table-tools.js', 'systems.css', 'interface-10.css'];
         if (!allowed.includes(relative)) return new Response('Not found', { status: 404 });
         file = path.join(__dirname, '..', 'ui', relative);
       }
@@ -1334,8 +1468,30 @@ app.whenReady().then(async () => {
   for (const [event, active] of [['enter-full-screen', true], ['leave-full-screen', false]]) {
     mainWindow.on(event, () => mainWindow.webContents.send('status', { scope: 'main-fullscreen', active }));
   }
-  mainWindow.on('close', () => { quitting = true; for (const w of windows.values()) w.close(); });
+  mainWindow.on('close', event => {
+    if (!didFlushOnQuit && !quitting) {
+      event.preventDefault();
+      app.quit();
+      return;
+    }
+    for (const w of windows.values()) w.close();
+  });
   await mainWindow.loadURL('dm://app/index.html');
 });
-app.on('before-quit', () => { quitting = true; stopPlayerLink(); downloadProcess?.stop('Загрузка отменена'); soundpadImport?.stop(); });
+app.on('before-quit', event => {
+  if (!didFlushOnQuit) {
+    event.preventDefault();
+    if (closingForSave) return;
+    closingForSave = true;
+    campaignWriter.flush().then(() => { didFlushOnQuit = true; app.quit(); }, error => {
+      closingForSave = false;
+      dialog.showErrorBox('Кампания ещё не сохранена', error.message);
+    });
+    return;
+  }
+  quitting = true;
+  stopPlayerLink();
+  downloadProcess?.stop('Загрузка отменена');
+  soundpadImport?.stop();
+});
 app.on('window-all-closed', () => app.quit());

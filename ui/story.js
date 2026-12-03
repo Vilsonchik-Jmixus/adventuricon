@@ -1,4 +1,4 @@
-function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetURL, imageDraft }) {
+function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetURL, imageDraft, pinNote }) {
   const get = id => document.getElementById(id);
   const viewport = get('story-viewport'), world = get('story-world');
   const cards = get('story-cards'), ropes = get('story-ropes'), strokes = get('story-strokes');
@@ -7,6 +7,8 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
   let tool = 'move', source = null, gesture, ignoreClick = false;
   let editing, newPosition, lastRender, editingText;
   const renderedNotes = new WeakMap();
+  const measuredNotes = new WeakMap();
+  let visibleFrame, mountedNotes, cameraFrame = 0;
   let cameraX = 0, cameraY = 0, zoom = 1;
   const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3];
   const limit = 1000000;
@@ -19,6 +21,10 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     world.style.transform = `translate(${-cameraX * zoom}px, ${-cameraY * zoom}px) scale(${zoom})`;
     viewport.style.backgroundSize = `${18 * zoom}px ${18 * zoom}px`;
     viewport.style.backgroundPosition = `${(-cameraX % 18) * zoom}px ${(-cameraY % 18) * zoom}px`;
+    if (getStory()?.notes.length >= 70 && !cameraFrame) cameraFrame = requestAnimationFrame(() => {
+      cameraFrame = 0;
+      render(true);
+    });
   }
   function changeZoom(direction, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
     if (gesture) return;
@@ -48,6 +54,22 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
   function cardBounds(card) {
     return { x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight };
   }
+  function noteBounds(note) {
+    let size = measuredNotes.get(note);
+    if (!size) {
+      const lines = (note.body ?? '').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 23)), 0);
+      size = { width: 225, height: Math.max(132, 50 + lines * 20 + (note.images?.length ?? 0) * 145) };
+      measuredNotes.set(note, size);
+    }
+    return { ...size, x: note.x, y: note.y };
+  }
+  function frameBounds(padding) {
+    return { x: cameraX - padding, y: cameraY - padding, width: viewport.clientWidth / zoom + 2 * padding,
+      height: viewport.clientHeight / zoom + 2 * padding };
+  }
+  function intersects(a, b) {
+    return a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
+  }
   function center({ x, y, width, height }) { return { x: x + width / 2, y: y + height / 2 }; }
   function edgeOf(note, target) {
     const origin = center(note), dx = target.x - origin.x, dy = target.y - origin.y;
@@ -60,12 +82,34 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     return `M ${a.x} ${a.y} Q ${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`;
   }
   function drawRopes() {
-    const { links } = getStory();
-    const nodes = new Map(Array.from(cards.children, card => [card.dataset.storyNote, cardBounds(card)]));
-    ropes.replaceChildren(...links.flatMap(link => {
+    const { links, notes } = getStory();
+    const nodes = new Map(notes.map(note => [note.id, noteBounds(note)]));
+    for (const card of cards.children) {
+      const bounds = cardBounds(card), note = renderedNotes.get(card);
+      nodes.set(card.dataset.storyNote, bounds);
+      if (note && bounds.width && bounds.height) measuredNotes.set(note, { width: bounds.width, height: bounds.height });
+    }
+    const existing = new Map([...ropes.children].map(path => [path.dataset.linkId, path]));
+    const view = frameBounds(280 / zoom);
+    for (const link of links) {
       const a = nodes.get(link.from), b = nodes.get(link.to);
-      return a && b ? [pathElement(ropePath(edgeOf(a, center(b)), edgeOf(b, center(a))), 'story-rope')] : [];
-    }));
+      if (!a || !b) continue;
+      const first = edgeOf(a, center(b)), second = edgeOf(b, center(a));
+      const area = { x: Math.min(first.x, second.x), y: Math.min(first.y, second.y),
+        width: Math.abs(first.x - second.x), height: Math.abs(first.y - second.y) + 28 };
+      if (notes.length >= 70 && !intersects(view, area)) continue;
+      const d = ropePath(first, second);
+      let path = existing.get(link.id);
+      if (path) {
+        existing.delete(link.id);
+        if (path.getAttribute('d') !== d) path.setAttribute('d', d);
+      } else {
+        path = pathElement(d, 'story-rope');
+        path.dataset.linkId = link.id;
+        ropes.append(path);
+      }
+    }
+    for (const path of existing.values()) path.remove();
   }
   function updateControls() {
     viewport.dataset.tool = tool;
@@ -131,7 +175,10 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
         const image = document.createElement('img');
         image.className = 'story-note-image';
         image.alt = '';
-        image.src = assetURL(asset);
+        image.src = assetURL(asset, true);
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.onload = () => { if (card.isConnected && !gesture) drawRopes(); };
         image.draggable = false;
         attachments.append(image);
       }
@@ -141,17 +188,26 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     renderedNotes.set(card, note);
     return card;
   }
-  function render() {
-    if (gesture) return;
+  function render(cameraChanged = false) {
+    if (gesture && gesture.kind !== 'pan') return;
     const story = getStory();
     if (!story) return;
-    if (lastRender === story) return;
+    const large = story.notes.length >= 70;
+    const key = large ? [Math.floor(cameraX * zoom / 120), Math.floor(cameraY * zoom / 120), zoom,
+      viewport.clientWidth, viewport.clientHeight].join(':') : '';
+    const frameChanged = visibleFrame !== key || cameraChanged === 'reveal';
+    if (lastRender === story && (!cameraChanged || !frameChanged)) return;
     const previous = lastRender;
     lastRender = story;
+    visibleFrame = key;
     const focused = document.activeElement?.closest('[data-story-note]')?.dataset.storyNote;
-    if (story.notes !== previous?.notes) {
+    if (story.notes !== previous?.notes || mountedNotes !== large || frameChanged) {
+      mountedNotes = large;
+      const bounds = frameBounds(350 / zoom);
       const existing = new Map([...cards.children].map(card => [card.dataset.storyNote, card]));
       for (const note of story.notes) {
+        if (large && note.id !== focused && note.id !== editing && note.id !== source &&
+            !intersects(bounds, noteBounds(note))) continue;
         const card = existing.get(note.id);
         const before = card && renderedNotes.get(card);
         existing.delete(note.id);
@@ -177,12 +233,13 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     if (source && !story.notes.some(note => note.id === source)) source = null;
     drawRopes();
     updateControls();
-    if (focused) cardFor(focused)?.querySelector('.story-note-title').focus({ preventScroll: true });
-    if (dialog.open) fillLinks();
+    if (focused && !cards.contains(document.activeElement)) cardFor(focused)?.querySelector('.story-note-title').focus({ preventScroll: true });
+    if (dialog.open && story !== previous) fillLinks();
   }
   function firstFreePosition(fields) {
     const left = cameraX + 16 / zoom, top = cameraY + 16 / zoom;
-    const all = Array.from(cards.children, cardBounds);
+    const visible = new Map([...cards.children].map(card => [card.dataset.storyNote, cardBounds(card)]));
+    const all = getStory().notes.map(note => visible.get(note.id) ?? noteBounds(note));
     const candidate = createCard({ ...fields, id: '', x: 0, y: 0 });
     candidate.style.visibility = 'hidden';
     cards.append(candidate);
@@ -211,6 +268,8 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     get('story-image-tools').hidden = freeText;
     imageDraft.reset(note?.images);
     get('story-delete').hidden = !note;
+    get('story-pin-map').hidden = !note;
+    get('story-pin-map').onclick = () => { if (note) { closeDialog(dialog); pinNote(note); } };
     fillLinks();
     openDialog(dialog.id);
     if (freeText) get('story-body').focus();
@@ -411,12 +470,21 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     }
   });
   new ResizeObserver(() => {
-    if (getStory() && viewport.clientWidth) drawRopes();
+    if (getStory() && viewport.clientWidth) {
+      if (getStory().notes.length >= 70) render(true);
+      drawRopes();
+    }
   }).observe(viewport);
   function reveal(id) {
+    const note = getStory().notes.find(item => item.id === id);
+    if (!note) return;
+    const inset = 16 / zoom;
+    const { width, height } = noteBounds(note);
+    moveCamera(note.x - Math.max(inset, (viewport.clientWidth / zoom - width) / 2),
+      note.y - Math.max(inset, (viewport.clientHeight / zoom - height) / 2));
+    render('reveal');
     const card = cardFor(id);
     if (!card) return;
-    moveCamera(card.offsetLeft - 16 / zoom, card.offsetTop - 16 / zoom);
     card.classList.add('revealed');
     card.querySelector('.story-note-title').focus({ preventScroll: true });
     setTimeout(() => card.classList.remove('revealed'), 1600);

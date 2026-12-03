@@ -14,16 +14,29 @@ p{margin:16px;text-align:center}p[hidden]{display:none}`;
 const browserJS = `
 const image = document.querySelector('img'), status = document.querySelector('p');
 const key = location.hash.slice(1);
-let frameURL, revision = '';
+let frameURL, revision = '', slow = 0, fast = 0, idle = 0, timer, loading = false;
+let limit = 2;
 async function tick() {
+  if (loading) return;
+  loading = true;
   try {
     if (!key) throw Error('Открой ссылку, которую выдал мастер.');
     if (document.hidden) return;
-    const response = await fetch('/frame', { headers: { Authorization: 'Bearer ' + key, 'If-None-Match': revision } });
+    const desired = innerWidth * Math.min(devicePixelRatio, 2);
+    const size = Math.min(limit, desired < 670 ? 0 : desired < 1000 ? 1 : 2);
+    const started = performance.now();
+    const response = await fetch('/frame', { headers: { Authorization: 'Bearer ' + key, 'If-None-Match': revision, 'X-Screen-Quality': size } });
     if (response.status === 401) throw Error('Ссылка больше не действует.');
-    if (response.status === 304 || response.status === 204) return;
+    if (response.status === 304 || response.status === 204) { idle++; return; }
     if (!response.ok) throw Error();
-    const nextURL = URL.createObjectURL(await response.blob());
+    const contents = await response.blob();
+    const received = performance.now() - started;
+    slow = received > 430 ? slow + 1 : 0;
+    fast = received < 150 ? fast + 1 : 0;
+    if (slow >= 2 && size > 0) { limit = size - 1; slow = fast = 0; }
+    if (fast >= 12 && limit < 2) { limit++; fast = slow = 0; }
+    idle = 0;
+    const nextURL = URL.createObjectURL(contents);
     try {
       const next = new Image();
       next.src = nextURL;
@@ -41,8 +54,12 @@ async function tick() {
     image.removeAttribute('src');
     status.textContent = error.message || 'Показ прерван. Пробуем подключиться…';
     status.hidden = false;
-  } finally { setTimeout(tick, status.hidden ? 125 : 600); }
+  } finally {
+    loading = false;
+    timer = setTimeout(tick, document.hidden ? 900 : status.hidden ? Math.min(420, 125 + idle * 35) : 600);
+  }
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !loading) { clearTimeout(timer); tick(); } });
 tick();`;
 
 function localAddresses() {
@@ -52,7 +69,8 @@ function localAddresses() {
 
 async function startPlayerLink({ address, getFrame }) {
   const key = randomBytes(24).toString('hex');
-  let frame, sequence = 0, lastPaint;
+  const tiers = [{ width: 640, quality: 62 }, { width: 960, quality: 73 }, { width: 1280, quality: 82 }];
+  const versions = tiers.map(() => ({ sequence: 0 }));
   const server = http.createServer({ requestTimeout: 5000, headersTimeout: 5000, maxHeaderSize: 4096 }, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -65,17 +83,19 @@ async function startPlayerLink({ address, getFrame }) {
     if (req.url !== '/frame') return res.writeHead(404).end();
     if (req.headers.authorization !== `Bearer ${key}`) return res.writeHead(401).end();
     try {
+      const tier = ['0', '1', '2'].includes(req.headers['x-screen-quality']) ? Number(req.headers['x-screen-quality']) : 2;
+      const frame = versions[tier], { width, quality } = tiers[tier];
       const paint = getFrame();
-      if (paint && paint.id !== lastPaint) {
+      if (paint && paint.id !== frame.lastPaint) {
         const { image } = paint;
-        const next = (image.getSize().width > 1280 ? image.resize({ width: 1280 }) : image).toJPEG(76);
-        if (next.length && !frame?.equals(next)) { frame = next; sequence++; }
-        lastPaint = paint.id;
+        const next = (image.getSize().width > width ? image.resize({ width }) : image).toJPEG(quality);
+        if (next.length && !frame.body?.equals(next)) { frame.body = next; frame.sequence++; }
+        frame.lastPaint = paint.id;
       }
-      if (!frame) return res.writeHead(204).end();
-      const etag = `"${sequence}"`;
+      if (!frame.body) return res.writeHead(204).end();
+      const etag = `"${tier}-${frame.sequence}"`;
       if (req.headers['if-none-match'] === etag) return res.writeHead(304, { ETag: etag }).end();
-      res.writeHead(200, { 'Content-Type': 'image/jpeg', ETag: etag }).end(frame);
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', ETag: etag }).end(frame.body);
     } catch { if (!res.destroyed) res.writeHead(503).end(); }
   });
   server.maxConnections = 40;

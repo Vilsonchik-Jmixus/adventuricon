@@ -169,7 +169,6 @@ body:not(.player-map) .token.active-turn .token-face::after { animation: map-tur
 @keyframes map-turn-in { from { opacity: .35; } to { opacity: 1; } }
 [data-reduced-motion] body:not(.player-map) .token.active-turn .token-face::after { animation: none; }
 .token.active-turn .token-body { box-shadow: none; }
-#end-combat { font-size: 11px; padding: 4px 6px; }
 .token {
   width: var(--token-span, var(--grid-size));
   height: var(--token-span, var(--grid-size));

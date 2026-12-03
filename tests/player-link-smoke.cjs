@@ -32,7 +32,11 @@ async function main() {
     const initialFrame = await fetch(frame, { headers: { authorization } });
     assert.equal(initialFrame.status, 200);
     assert.equal(initialFrame.headers.get('content-type'), 'image/jpeg');
-    await initialFrame.arrayBuffer();
+    const high = await initialFrame.arrayBuffer();
+    const lowFrame = await fetch(frame, { headers: { authorization, 'x-screen-quality': '0' } });
+    assert.equal(lowFrame.status, 200);
+    assert.notEqual(lowFrame.headers.get('etag'), initialFrame.headers.get('etag'));
+    assert.ok((await lowFrame.arrayBuffer()).byteLength < high.byteLength);
     let etag = initialFrame.headers.get('etag');
     await expect.poll(async () => {
       const response = await fetch(frame, { headers: { authorization, 'if-none-match': etag } });
@@ -67,8 +71,9 @@ async function main() {
     await expect(surface.locator('#map-turn-order')).toBeVisible();
     await expect(image).not.toHaveAttribute('src', mapFrame);
     const galleryFrame = await image.getAttribute('src');
-    assert.equal((await master.evaluate(() => dm.showPlayers('location', 'city-metro'))).ok, true);
-    await expect(surface.locator('#presented-image')).toHaveAttribute('src', /\/locations\/city-metro\.webp$/);
+    assert.equal((await master.evaluate(() => dm.showPlayers('location', 'doomer-yard', 'Двор пятиэтажек'))).ok, true);
+    await expect(surface.locator('#player-scene-caption')).toHaveText('Двор пятиэтажек');
+    await expect(surface.locator('#presented-image')).toHaveAttribute('src', /\/locations\/doomer-yard\.webp$/);
     await expect.poll(() => surface.locator('#presented-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(900);
     await expect(image).not.toHaveAttribute('src', galleryFrame);
     await master.click('#player-settings');

@@ -16,6 +16,10 @@ function createPortalTools({ getState, context, selectedToken, dispatch, openDia
     form.elements.name.value = portal?.name ?? '';
     form.elements.col.value = portal?.exit.col ?? 0;
     form.elements.row.value = portal?.exit.row ?? 0;
+    for (const input of [form.elements.col, form.elements.row]) {
+      input.step = 'any';
+      input.min = '-0.5';
+    }
     previewHost.hidden = true;
     previewGrid = null;
     openDialog(editor.id);
@@ -23,16 +27,14 @@ function createPortalTools({ getState, context, selectedToken, dispatch, openDia
 
   function positionPreview() {
     if (!previewGrid || previewHost.hidden) return;
-    const { grid, offsetX, offsetY } = previewGrid;
     const width = previewImage.naturalWidth || 1600, height = previewImage.naturalHeight || 1100;
     previewMap.style.aspectRatio = width + ' / ' + height;
-    const field = get('portal-exit-grid'), mark = get('portal-exit-marker');
+    const mark = get('portal-exit-marker');
     const rect = previewMap.getBoundingClientRect();
-    field.style.backgroundSize = `${grid / width * rect.width}px ${grid / height * rect.height}px`;
-    field.style.backgroundPosition = `${offsetX / width * rect.width}px ${offsetY / height * rect.height}px`;
+    MapGeometry.applyGrid(previewMap, previewGrid, rect.width / width, true);
     const cell = { col: form.elements.col.valueAsNumber, row: form.elements.row.valueAsNumber };
     const point = MapGeometry.cellCenter(previewGrid, cell.col, cell.row);
-    mark.hidden = !MapGeometry.validCell(cell) || point.x < 0 || point.y < 0 || point.x >= width || point.y >= height;
+    mark.hidden = !MapGeometry.validCell(cell, previewGrid) || point.x < 0 || point.y < 0 || point.x >= width || point.y >= height;
     mark.style.left = point.x / width * 100 + '%';
     mark.style.top = point.y / height * 100 + '%';
   }
@@ -62,11 +64,11 @@ function createPortalTools({ getState, context, selectedToken, dispatch, openDia
   previewMap.onclick = event => {
     if (!previewGrid || !event.detail) return;
     const bounds = previewMap.getBoundingClientRect();
-    const { grid, offsetX, offsetY } = previewGrid;
     const x = (event.clientX - bounds.left) / bounds.width * (previewImage.naturalWidth || 1600);
     const y = (event.clientY - bounds.top) / bounds.height * (previewImage.naturalHeight || 1100);
-    form.elements.col.value = Math.max(0, Math.min(2000, Math.floor((x - offsetX) / grid)));
-    form.elements.row.value = Math.max(0, Math.min(2000, Math.floor((y - offsetY) / grid)));
+    const { col, row } = MapGeometry.cellAt(previewGrid, x, y);
+    form.elements.col.value = col;
+    form.elements.row.value = row;
     positionPreview();
   };
   form.onsubmit = async event => {

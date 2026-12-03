@@ -1,11 +1,11 @@
 const fields = {
   'token:add': 'tokens', 'token:move': 'tokens', 'token:remove': 'tokens', 'token:visibility': 'tokens', 'token:settings': 'tokens', 'library:deploy': 'tokens',
-  'template:add': 'templates', 'template:remove': 'templates',
+  'template:add': 'templates', 'template:edit': 'templates', 'template:remove': 'templates',
   'terrain:add': 'terrain', 'terrain:edit-item': 'terrain', 'terrain:edit-portal': 'terrain', 'terrain:door': 'terrain', 'terrain:remove': 'terrain',
   'map:pin': 'notePins', 'map:unpin': 'notePins', 'fog:enabled': 'fog', 'fog:reset': 'fog',
   'zone:save': 'zones', 'zone:remove': 'zones',
 };
-const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'rotation', 'diagonals'];
+const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'rotation', 'diagonals', 'gridType', 'gridEven'];
 const sameCell = (a, b) => a === b || a?.col === b?.col && a?.row === b?.row;
 const sameToken = (a, b) => sameCell(a, b) && Boolean(a?.hidden) === Boolean(b?.hidden) &&
   (a?.elevation ?? 0) === (b?.elevation ?? 0) && a?.visionFeet === b?.visionFeet;
@@ -30,7 +30,8 @@ function rememberMapAction(action, before, after) {
     const changed = mapKeys.filter(key => before.map[key] !== after.map[key]);
     if (!changed.length) return null;
     return { field: 'map', previous: Object.fromEntries(changed.map(key => [key, before.map[key]])),
-      fog: changed.some(key => ['image', 'grid', 'offsetX', 'offsetY'].includes(key)) ? before.fog : undefined };
+      fog: changed.some(key => ['image', 'grid', 'offsetX', 'offsetY', 'gridType', 'gridEven'].includes(key)) ? before.fog : undefined,
+      gridTokens: before.tokens === after.tokens ? undefined : before.tokens };
   }
   if (action.type === 'map:draw' && after.drawings.length > before.drawings.length) {
     return { field: 'drawings', added: after.drawings.at(-1).id };
@@ -100,8 +101,15 @@ function undoMapAction(state, entry) {
   if (entry.field === 'notePins') previous = previous.filter(pin => state.story.notes.some(note => note.id === pin.noteId));
   if (entry.field === 'terrain') previous = previous.filter(item => item.kind !== 'portal' || state.boards.some(map => map.id === item.targetMapId));
   if (entry.field === 'map') previous = { ...board.map, ...previous };
+  const movement = entry.movement;
+  const battles = movement ? state.battles.map(battle =>
+    battle.id === movement.battleId && battle.round === movement.round && battle.turn === movement.actorId
+      ? { ...battle, movementUsed: Math.max(0, (battle.movementUsed ?? 0) - movement.spent) } : battle
+  ) : state.battles;
   return { ...state, revision: state.revision + 1,
+    battles,
     boards: state.boards.map(item => item === board ? { ...item, [entry.field]: previous,
+      ...(entry.gridTokens ? { tokens: entry.gridTokens } : {}),
       terrain: entry.terrain ?? (entry.field === 'terrain' ? previous : item.terrain),
       zones: entry.zones ?? (entry.field === 'zones' ? previous : item.zones),
       fog: entry.fog ?? (entry.field === 'fog' ? previous : item.fog) } : item) };

@@ -11,13 +11,25 @@ function measurementPath(kind, { x, y, angle, feet, end }, grid) {
   if (kind === 'cone') return `M ${x} ${y} L ${point(angle - Math.PI / 4)} A ${range} ${range} 0 0 1 ${point(angle + Math.PI / 4)} Z`;
   return `M ${x} ${y} L ${end ? `${end.x} ${end.y}` : point(angle)}`;
 }
+function templateCells(kind, template, map) {
+  if (!MapGeometry.isHex(map) || kind === 'line') return '';
+  const { x, y, angle, feet } = template, radius = map.grid * feet / 5;
+  const cells = MapGeometry.cellsInBox(map, x - radius, y - radius, x + radius, y + radius, 3600);
+  return cells.map(({ col, row }) => MapGeometry.cellCenter(map, col, row)).filter(point => {
+    const dx = point.x - x, dy = point.y - y;
+    if (kind === 'square') return Math.abs(dx) <= radius && Math.abs(dy) <= radius &&
+      dx * (Math.cos(angle) < 0 ? -1 : 1) >= 0 && dy * (Math.sin(angle) < 0 ? -1 : 1) >= 0;
+    if (Math.hypot(dx, dy) > radius + .01) return false;
+    return kind === 'circle' || dx === 0 && dy === 0 || Math.cos(Math.atan2(dy, dx) - angle) >= Math.SQRT1_2;
+  }).map(center => MapGeometry.hexCorners(map, center).map(({ x, y }, i) => (i ? 'L' : 'M') + x.toFixed(2) + ',' + y.toFixed(2)).join('') + 'Z').join('');
+}
 
 function createMapTemplates({ readOnly, openMenu, formatDistance = feet => feet + ' фут.' }) {
   const layer = document.createElementNS(measurementSvg, 'svg');
   layer.id = 'map-templates';
   if (readOnly) layer.setAttribute('aria-hidden', 'true');
   document.getElementById('map-world').append(layer);
-  let entries, grid, rules, viewBox, selected;
+  let entries, geometry, rules, viewBox, selected;
   function select(id) {
     selected = id;
     for (const group of layer.children) group.classList.toggle('selected', group.dataset.mapTemplate === id);
@@ -28,7 +40,7 @@ function createMapTemplates({ readOnly, openMenu, formatDistance = feet => feet 
       if (event.target.closest('[data-template-handle]')) select(event.target.closest('[data-map-template]').dataset.mapTemplate);
     };
     const open = event => {
-      const marker = event.target.closest('[data-template-handle]');
+      const marker = event.target.closest('[data-template-handle], [data-template-outline]');
       if (!marker) return;
       event.preventDefault();
       event.stopPropagation();
@@ -39,12 +51,14 @@ function createMapTemplates({ readOnly, openMenu, formatDistance = feet => feet 
     layer.oncontextmenu = open;
     layer.onkeydown = event => { if (event.key === 'Enter' || event.key === 'Delete') open(event); };
   }
-  function render(templates, nextGrid, { width, height, zoom }, nextRules) {
+  function render(templates, map, { width, height, zoom }, nextRules) {
     const bounds = `0 0 ${width / zoom} ${height / zoom}`;
     if (viewBox !== bounds) { viewBox = bounds; layer.setAttribute('viewBox', bounds); }
-    if (entries === templates && grid === nextGrid && rules === nextRules) return;
+    const key = MapGeometry.gridGeometry(map);
+    if (entries === templates && geometry === key && rules === nextRules) return;
     entries = templates;
-    grid = nextGrid;
+    geometry = key;
+    const { grid } = map;
     rules = nextRules;
     layer.replaceChildren(...templates.map(template => {
       const group = document.createElementNS(measurementSvg, 'g');
@@ -52,8 +66,17 @@ function createMapTemplates({ readOnly, openMenu, formatDistance = feet => feet 
       group.dataset.mapTemplate = template.id;
       group.dataset.shape = template.kind;
       group.classList.toggle('selected', template.id === selected);
+      if (template.color) group.style.setProperty('--template-color', template.color);
+      shape.toggleAttribute('data-template-outline', !readOnly);
       shape.setAttribute('d', measurementPath(template.kind, template, grid));
       group.append(shape);
+      const affected = templateCells(template.kind, template, map);
+      if (affected) {
+        const cells = document.createElementNS(measurementSvg, 'path');
+        cells.setAttribute('d', affected);
+        cells.classList.add('measurement-cells');
+        group.prepend(cells);
+      }
       if (!readOnly) {
         const marker = document.createElementNS(measurementSvg, 'circle');
         marker.setAttribute('data-template-handle', '');
@@ -93,7 +116,9 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
   overlay.setAttribute('aria-hidden', 'true');
   overlay.setAttribute('hidden', '');
   const path = document.createElementNS(overlay.namespaceURI, 'path');
-  overlay.append(path);
+  const targetCells = document.createElementNS(overlay.namespaceURI, 'path');
+  targetCells.classList.add('measurement-cells');
+  overlay.append(targetCells, path);
   const label = document.createElement('output');
   label.id = 'map-measure-label';
   label.hidden = true;
@@ -121,22 +146,19 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     apply.textContent = draft ? 'Применить' : 'Оставить на карте';
     if (draft) {
       const { grid, offsetX, offsetY } = draft;
-      world.style.setProperty('--grid-size', grid * zoom + 'px');
-      world.style.setProperty('--grid-x', offsetX * zoom + 'px');
-      world.style.setProperty('--grid-y', offsetY * zoom + 'px');
-      world.style.setProperty('--grid-color', draft.color);
-      world.style.setProperty('--grid-opacity', Math.max(.4, draft.opacity));
+      MapGeometry.applyGrid(world, draft, zoom, true);
       hint.value = `Тяни сетку · Колесо меняет клетку · Alt + колесо сдвигает сетку · Esc отменяет · ${grid} px · X ${offsetX}, Y ${offsetY}`;
     }
     if (!measure) {
       path.removeAttribute('d');
       return;
     }
-    const { grid } = getState().map;
+    const map = getState().map, { grid } = map;
     const { x, y, feet } = measure;
     overlay.setAttribute('viewBox', `0 0 ${width / zoom} ${height / zoom}`);
     overlay.dataset.measure = mode;
     path.setAttribute('d', measurementPath(mode, measure, grid));
+    targetCells.setAttribute('d', templateCells(mode, measure, map));
     label.value = `${formatDistance(measure.ruleFeet ?? feet)}${mode === 'circle' ? ' · радиус' : mode === 'square' ? ' · сторона' : ''}`;
     label.style.left = x * zoom + 'px';
     label.style.top = y * zoom + 'px';
@@ -154,11 +176,7 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     for (const button of measureButtons) button.setAttribute('aria-pressed', 'false');
     if (restoreGrid) {
       const { map } = getState(), { zoom } = getLayout();
-      world.style.setProperty('--grid-size', map.grid * zoom + 'px');
-      world.style.setProperty('--grid-x', map.offsetX * zoom + 'px');
-      world.style.setProperty('--grid-y', map.offsetY * zoom + 'px');
-      world.style.setProperty('--grid-color', map.color);
-      world.style.setProperty('--grid-opacity', map.visible ? map.opacity : 0);
+      MapGeometry.applyGrid(world, map, zoom);
     }
     render();
     return true;
@@ -202,7 +220,12 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
     const { width, height, zoom } = getLayout();
     if (!draft && (point.x < 0 || point.y < 0 || point.x >= width / zoom || point.y >= height / zoom)) return true;
     drag = { id: event.pointerId, point, x: draft?.offsetX, y: draft?.offsetY };
-    if (!draft) measure = { ...point, feet: measure?.feet ?? 15, angle: 0 };
+    if (!draft) {
+      const map = getState().map;
+      const cell = MapGeometry.cellAt(map, point.x, point.y);
+      const origin = MapGeometry.isHex(map) ? MapGeometry.cellCenter(map, cell.col, cell.row) : point;
+      measure = { ...origin, feet: measure?.feet ?? 15, angle: 0 };
+    }
     viewport.setPointerCapture(event.pointerId);
     queueRender();
     return true;
@@ -217,10 +240,13 @@ function createMapTools({ viewport, getState, getLayout, pointAt, dispatch, cont
       const distance = mode === 'square' ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.hypot(dx, dy);
       if (distance < 2) return;
       measure.angle = Math.atan2(dy, dx);
-      measure.feet = clamp(Math.round(distance / getState().map.grid) * 5, 5, 500);
+      const map = getState().map;
+      measure.feet = clamp(map.gridType === 'free' ? distance / map.grid * 5 : Math.round(distance / map.grid) * 5, .01, 500);
       if (mode === 'line') {
         const steps = { col: Math.round(dx / getState().map.grid), row: Math.round(dy / getState().map.grid) };
-        measure.ruleFeet = MapGeometry.routeDistance([{ col: 0, row: 0 }, steps], getState().map.diagonals === 'alternating');
+        const pair = MapGeometry.isHex(map) ? [drag.point, point].map(p => MapGeometry.cellAt(map, p.x, p.y)) : null;
+        measure.ruleFeet = pair ? MapGeometry.routeDistance(pair, false, map) : map.gridType === 'free' ? measure.feet
+          : MapGeometry.routeDistance([{ col: 0, row: 0 }, steps], map.diagonals === 'alternating');
         measure.end = point;
       }
     }

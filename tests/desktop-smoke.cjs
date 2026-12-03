@@ -121,6 +121,10 @@ let application;
   })).toBe(true);
   await page.evaluate(() => window.dm.dispatch('map:settings', { zoom: 1 }));
   // Atomic persistence contains the same health and grid position.
+  await expect.poll(() => {
+    try { return activeView(JSON.parse(fs.readFileSync(path.join(data, 'campaign.json'), 'utf8'))).map.zoom; }
+    catch { return null; }
+  }).toBe(1);
   const saved = activeView(JSON.parse(fs.readFileSync(path.join(data, 'campaign.json'), 'utf8')));
   assert.equal(saved.combatants[0].hp, 20); assert.ok(saved.tokens[0].col > 0);
   // Clipboard import exercises the actual privileged image path and app asset protocol.

@@ -27,16 +27,17 @@ const tokenDragType = 'application/x-dm-screen-token';
 let combatRoles = {}, conditionDefinitions = [], conditionEdit, initiativeContext;
 let reference = { tab: 'info', pages: {} };
 let referenceTabsKey;
+let referenceTablesOpen = false;
 let shortcutBindings = DmShortcuts.defaults;
 let presentation = null, recentImages = [], charactersTab = 'sheets', selectedImage = null, previewImage = null;
 let gallerySection = 'images';
 const workspaceTabs = { game: 'sheets', preparation: 'notes' };
 const workspaceMode = () => state?.layout.mode ?? 'game';
 const workspaceSizes = () => workspaceMode() === 'preparation' ? state.layout.preparation : state.layout;
-const assetURL = name => `dm://app/assets/${encodeURIComponent(name)}?campaign=${encodeURIComponent(campaignId ?? 'main')}`;
+const assetURL = (name, thumbnail = false) => `dm://app/assets/${encodeURIComponent(name)}?campaign=${encodeURIComponent(campaignId ?? 'main')}${thumbnail ? '&thumb=1' : ''}`;
 const galleryURL = (entry, thumbnail = false) => entry.source === 'location'
-  ? new URL(thumbnail ? Locations.get(entry.id).thumbnail : entry.image, location.href).href : assetURL(entry.image);
-const mapArtwork = createMapArtwork($('map-image'), () => { if (state) renderMap(); });
+  ? new URL(thumbnail ? Locations.get(entry.id).thumbnail : entry.image, location.href).href : assetURL(entry.image, thumbnail);
+const mapArtwork = createMapArtwork($('map-image'), $('map-art-tiles'), () => { if (state) renderMap(); });
 const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const mapDistance = value => RulesProfile.distance(value, state?.rules);
 function toast(message) { $('toast').textContent = message; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500); }
@@ -179,7 +180,7 @@ function populateThemePicker() {
     return button;
   }));
 }
-function avatar(c, cls = 'avatar') { return `<span class="${cls}">${c.image ? `<img src="${assetURL(c.image)}" alt="">` : escapeHTML(c.name.slice(0, 1).toUpperCase())}</span>`; }
+function avatar(c, cls = 'avatar') { return `<span class="${cls}">${c.image ? `<img src="${assetURL(c.image, cls !== 'token-body')}" alt="">` : escapeHTML(c.name.slice(0, 1).toUpperCase())}</span>`; }
 function combatPortrait(c) {
   if (!c.image) return avatar(c);
   return `<button class="portrait-button" data-preview-portrait="${c.id}" title="Открыть портрет" aria-label="Открыть портрет: ${escapeHTML(c.name)}">${avatar(c)}</button>`;
@@ -301,6 +302,7 @@ function renderCombat() {
   }
   const byId = combatantsById;
   const current = byId.get(state.turn);
+  $('end-combat').hidden = !current;
   $('current-turn').hidden = !current;
   if (current) {
     $('turn-actor').textContent = current.name;
@@ -351,11 +353,13 @@ function frameMarkup(id) {
 }
 function mapWorldSize({ width, height }, mode) {
   if (mode === 'follow') {
-    const actors = mapActors(), { grid, offsetX, offsetY } = state.map;
+    const actors = mapActors(), map = state.map;
     for (const token of state.tokens) {
-      const span = Math.max(1, TokenStyle.size(actors.get(token.combatantId)?.tokenSize)) + 1;
-      width = Math.max(width, (token.col + span) * grid + offsetX);
-      height = Math.max(height, (token.row + span) * grid + offsetY);
+      const size = TokenStyle.size(actors.get(token.combatantId)?.tokenSize);
+      const { x, y } = MapGeometry.tokenCenter(map, { ...token, size });
+      const padding = (Math.max(1, size) / 2 + 1) * map.grid;
+      width = Math.max(width, x + padding);
+      height = Math.max(height, y + padding);
     }
   }
   return { width, height };
@@ -380,9 +384,7 @@ function renderMap() {
   world.style.width = `${boardLayout.width}px`;
   world.style.height = `${boardLayout.height}px`;
   world.style.setProperty('--token-orientation', `${-boardLayout.rotation}deg`);
-  world.style.setProperty('--grid-size', m.grid * zoom + 'px'); world.style.setProperty('--grid-color', m.color);
-  world.style.setProperty('--grid-x', m.offsetX * zoom + 'px'); world.style.setProperty('--grid-y', m.offsetY * zoom + 'px');
-  world.style.setProperty('--grid-opacity', m.visible ? m.opacity : 0);
+  MapGeometry.applyGrid(world, m, zoom);
   $('zoom-label').textContent = mode === 'follow' ? `${Math.round(zoom * 100)}%` : 'Авто';
   $('fit-map').setAttribute('aria-pressed', String(mode === 'fit'));
   syncMapTokenControls();
@@ -393,7 +395,7 @@ function renderMap() {
   portalTools?.render(zoom, mapScene.isEditing());
   if (!isPlayerMap) renderNotePins(zoom);
   renderMapTokens(zoom);
-  mapTemplates.render(state.templates ?? [], m.grid, boardLayout, state.rules);
+  mapTemplates.render(state.templates ?? [], m, boardLayout, state.rules);
   mapWorkbench?.render();
   mapTools?.render();
   if (restoreMapCamera && (mapArtwork.size() || !src)) {
@@ -428,6 +430,7 @@ function renderMapTokens(zoom) {
   if (selectedToken && !state.tokens.some(t => t.combatantId === selectedToken)) selectedToken = null;
   const focusedToken = document.activeElement?.dataset.token;
   const actors = mapActors();
+  const geometry = MapGeometry.gridGeometry(m);
   const tokens = state.tokens.flatMap(t => {
     const c = actors.get(t.combatantId); if (!c) return [];
     const size = TokenStyle.size(c.tokenSize);
@@ -439,10 +442,13 @@ function renderMapTokens(zoom) {
         previous.campaignId === campaignId) return [{ id: c.id, html: previous.html, col: t.col, row: t.row }];
     const hp = Number.isFinite(c.hp) ? `${c.hp}/${c.maxHp}` : '';
     const height = elevation ? `${elevation > 0 ? '+' : '−'}${mapDistance(Math.abs(elevation))}` : '';
-    const details = [c.name, hp && `${hp} ${state.rules.health}`, height, ...c.effects.map(effect => effect.name)].filter(Boolean).join(' · ');
+    const shared = (c.sharedFields ?? []).filter(({ value }) => value !== '' && value != null)
+      .map(({ label, value }) => label + ' ' + (typeof value === 'boolean' ? value ? '✓' : '—' : value));
+    const details = [c.name, hp && `${hp} ${state.rules.health}`, height, ...shared, ...c.effects.map(effect => effect.name)].filter(Boolean).join(' · ');
     const html = `<button class="token ${c.hp === 0 ? 'dead' : ''} ${state.turn === c.id ? 'active-turn' : ''} ${selectedToken === c.id ? 'selected-token' : ''}" data-token="${c.id}" data-size="${size}" title="${escapeHTML(details + (t.hidden ? ' · Скрыт от игроков' : ''))}" aria-label="${escapeHTML(c.name)}">
       <span class="token-face">${avatar(c, 'token-body')}${frameMarkup(c.tokenFrame)}${t.hidden ? '<span class="token-secret" data-pixel-icon="eye" aria-label="Скрыт от игроков"></span>' : ''}${hp ? `<span class="token-hp">${hp}</span>` : ''}
       ${height ? `<span class="token-elevation">${escapeHTML(height)}</span>` : ''}
+      ${isPlayerMap && shared.length ? `<span class="token-public-fields" title="${escapeHTML(shared.join(' · '))}">${escapeHTML(shared.slice(0, 3).join(' · '))}</span>` : ''}
       ${c.effects.length ? `<span class="token-conditions">${conditionChips(c, true)}</span>` : ''}</span>
     </button>`;
     tokenMarkup.set(c, { active, selected, hidden, elevation, campaignId, html });
@@ -455,9 +461,10 @@ function renderMapTokens(zoom) {
     const node = tokenLayer.children[index];
     const previous = tokenPositions.get(node);
     if (previous?.col !== col || previous.row !== row || previous.zoom !== zoom ||
-        previous.grid !== m.grid || previous.x !== m.offsetX || previous.y !== m.offsetY) positionToken(node, m, col, row, zoom);
+        previous.geometry !== geometry) positionToken(node, m, col, row, zoom);
   }
   if (focusedToken) [...$('map-tokens').children].find(token => token.dataset.token === focusedToken)?.focus({ preventScroll: true });
+  positionTokenTools();
   if (isPlayerMap) {
     const visibleIds = new Set([...$('map-tokens').children].map(button => button.dataset.token));
     renderPlayerTurnOrder(visibleIds);
@@ -476,7 +483,8 @@ function renderPlayerTurnOrder(visibleIds) {
   const order = state.order ?? [];
   const index = Math.max(0, order.indexOf(state.turn));
   const names = mapActors();
-  const chips = [...order.slice(index), ...order.slice(0, index)].filter(id => visibleIds.has(id)).map(id => {
+  const queue = [...order.slice(index), ...order.slice(0, index)].filter(id => visibleIds.has(id));
+  const chips = queue.slice(0, 7).map(id => {
     const actor = names.get(id);
     if (!actor) return '';
     const kind = id === state.turn ? 'current' : id === state.nextTurn ? 'next' : '';
@@ -487,7 +495,9 @@ function renderPlayerTurnOrder(visibleIds) {
       <span class="turn-name" title="${escapeHTML(actor.name)}">${escapeHTML(actor.name)}</span></span>
     </li>`;
   }).join('');
-  const content = `<strong>Раунд ${state.round}</strong><ol aria-label="Участники">${chips}</ol>`;
+  const remaining = queue.length - 7;
+  const more = remaining > 0 ? `<li class="turn-overflow" aria-label="Ещё участников: ${remaining}">+${remaining}</li>` : '';
+  const content = `<strong data-pixel-icon="turn">Раунд ${state.round}</strong><ol aria-label="Очередь ходов">${chips}${more}</ol>`;
   if (bar.innerHTML !== content) bar.innerHTML = content;
 }
 let renderedMusic = {};
@@ -652,7 +662,8 @@ const sentRemoteBounds = new WeakMap();
 function syncRemoteBounds() {
   if (isPlayerMap) return;
   const modal = !!document.querySelector('dialog[open]');
-  const diceBounds = document.querySelector('#dice-menu:popover-open')?.getBoundingClientRect();
+  const overlays = [...document.querySelectorAll('#dice-menu:popover-open, #scene-presentation:popover-open')]
+    .map(element => element.getBoundingClientRect());
   document.querySelectorAll('[data-remote-surface]').forEach(el => {
     const failed = reference.pages[el.dataset.remoteSurface]?.failed;
     const panel = el.closest('.panel');
@@ -660,9 +671,9 @@ function syncRemoteBounds() {
     if (!failed && !modal && !animating && !el.closest('[hidden]') && !panel.classList.contains('is-detached') &&
         (!expanded || panel.dataset.panel === expanded)) {
       const rect = el.getBoundingClientRect();
-      const overlapsDice = diceBounds && rect.left < diceBounds.right && rect.right > diceBounds.left &&
-        rect.top < diceBounds.bottom && rect.bottom > diceBounds.top;
-      if (!overlapsDice) bounds = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+      const covered = overlays.some(overlay => rect.left < overlay.right && rect.right > overlay.left &&
+        rect.top < overlay.bottom && rect.bottom > overlay.top);
+      if (!covered) bounds = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
     }
     const key = el.dataset.remoteSurface + ':' + (bounds ? Object.values(bounds).join(',') : '');
     if (sentRemoteBounds.get(el) === key) return;
@@ -670,9 +681,15 @@ function syncRemoteBounds() {
     api.remoteBounds(el.dataset.remoteSurface, bounds);
   });
 }
+$('scene-presentation').addEventListener('toggle', syncRemoteBounds);
 function renderReference() {
   const { tab, kind, pages, tabs } = reference;
-  document.querySelector('[data-reference-tab="info"]').hidden = state?.sites?.showRules === false;
+  const primary = reference.primary ?? {};
+  const ruleSite = document.querySelector('[data-reference-tab="info"]');
+  ruleSite.hidden = !primary.info;
+  ruleSite.textContent = primary.info?.title ?? 'Справочник';
+  ruleSite.dataset.pixelIcon = primary.info?.icon ?? 'book';
+  document.querySelector('.info .site-label').textContent = primary.info?.title ?? '';
   const extra = $('reference-extra-tabs'), tabsKey = JSON.stringify(tabs);
   if (tabsKey !== referenceTabsKey) {
     referenceTabsKey = tabsKey;
@@ -691,19 +708,37 @@ function renderReference() {
     }));
   }
   for (const button of document.querySelectorAll('[data-reference-tab]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.referenceTab === tab));
+    button.setAttribute('aria-pressed', String(!referenceTablesOpen && button.dataset.referenceTab === tab));
   }
-  $('rules-surface').hidden = kind !== 'info';
-  $('web-surface').hidden = kind !== 'web';
+  $('open-random-tables').setAttribute('aria-pressed', String(referenceTablesOpen));
+  $('random-tables').hidden = !referenceTablesOpen;
+  $('rules-surface').hidden = referenceTablesOpen || kind !== 'info';
+  $('web-surface').hidden = referenceTablesOpen || kind !== 'web';
+  $('reference-form').hidden = referenceTablesOpen;
+  if (referenceTablesOpen) tableTools.render();
   $(kind === 'info' ? 'rules-surface' : 'web-surface').dataset.remoteSurface = tab;
-  $('reference-links').hidden = kind !== 'info';
-  $('reference-query').placeholder = kind === 'info' ? 'Поиск по dnd.su' : 'Веб-поиск или HTTPS-адрес';
+  const links = reference.links ?? [];
+  $('reference-links').hidden = referenceTablesOpen || kind !== 'info' || !links.length;
+  const referenceIcons = { classes: 'people', races: 'people', spells: 'spark', monsters: 'swords', armor: 'shield',
+    weapons: 'swords', gear: 'bag', items: 'spark', conditions: 'heart' };
+  const markup = links.map(link =>
+    `<button type="button" data-pixel-icon="${link.icon ?? referenceIcons[link.id] ?? 'book'}" data-reference-link="${link.id}">${escapeHTML(link.name ?? link.title)}</button>`).join('');
+  if ($('reference-links').innerHTML !== markup) $('reference-links').innerHTML = markup;
+  const sheetLinks = $('sheet-reference-links');
+  const sheetMarkup = (reference.sheetLinks ?? []).map(link =>
+    `<button type="button" data-pixel-icon="${link.icon}" data-sheet-link="${link.id}">${escapeHTML(link.title)}</button>`).join('');
+  if (sheetLinks.innerHTML !== sheetMarkup) sheetLinks.innerHTML = sheetMarkup;
+  sheetLinks.hidden = !sheetMarkup;
+  const sheetTitle = primary.characters?.title ?? 'Листы';
+  $('sheet-site-title').textContent = sheetTitle;
+  $('open-sheet-site').textContent = 'Открыть ' + sheetTitle;
+  $('reference-query').placeholder = kind === 'info' ? 'Поиск по ' + (primary.info?.title ?? 'сайту') : 'Веб-поиск или HTTPS-адрес';
   const page = pages[tab];
   $('reference-zoom').textContent = (page?.zoom ?? 100) + '%';
   $('sheets-zoom').textContent = reference.sheetsZoom + '%';
   const card = dndCardLink(page?.url);
   const drag = $('drag-dnd-card');
-  drag.hidden = !card;
+  drag.hidden = referenceTablesOpen || !card;
   if (card) {
     drag.textContent = card.kind === 'creature' ? 'В бой' : 'На карту';
     drag.dataset.pixelIcon = card.kind === 'creature' ? 'swords' : 'bag';
@@ -714,7 +749,7 @@ function renderReference() {
   document.querySelector('[data-reference-nav="forward"]').disabled = !page?.canForward;
   $('reference-query').title = page?.url || '';
   const message = document.querySelector(`[data-reference-message="${kind}"]`);
-  message.textContent = page?.failed ? 'Страница недоступна. Обнови её или открой в браузере.' : kind === 'info' ? 'Справочник dnd.su' : 'Поиск в интернете';
+  message.textContent = page?.failed ? 'Страница недоступна. Обнови её или открой в браузере.' : kind === 'info' ? primary.info?.title ?? 'Справочник' : 'Поиск в интернете';
   $('save-bookmark').disabled = !page?.bookmarkable;
   syncRemoteBounds();
 }
@@ -731,7 +766,15 @@ $('reference-form').onsubmit = async event => {
   if (field.value.trim()) await result(api.referenceAction('search', field.value));
 };
 $('open-bookmarks').onclick = () => { renderBookmarks(); openDialog('bookmarks-dialog'); };
-$('new-reference-tab').onclick = () => result(api.referenceAction('new-tab'));
+$('new-reference-tab').onclick = () => {
+  referenceTablesOpen = false;
+  renderReference();
+  return result(api.referenceAction('new-tab'));
+};
+$('open-random-tables').onclick = () => {
+  referenceTablesOpen = true;
+  renderReference();
+};
 $('save-bookmark').onclick = async () => {
   if ((await result(api.referenceAction('save-bookmark')))?.ok) toast('Страница в закладках');
 };
@@ -789,7 +832,18 @@ function renderSlots() {
     const { options, id } = slotInfo(kind);
     syncOptions($(`${kind}-select`), options, id);
   }
+  const floor = $('map-floor'), floors = state.floorChoices ?? [];
+  floor.hidden = floors.length < 2;
+  syncOptions(floor, floors, state.activeMapId);
 }
+$('map-floor').onchange = async event => {
+  if (!(await dispatch('map:select', { id: event.target.value }))?.ok) renderSlots();
+};
+$('map-add-floor').onclick = () => {
+  const context = currentContext();
+  askText('Добавить этаж', 'Название этажа', 'Свяжи этажи инструментом «Переход» в редакторе карты.',
+    title => dispatch('map:floor-add', { title }, context));
+};
 for (const kind of ['battle', 'map']) {
   $(`${kind}-select`).onchange = async e => {
     const response = await dispatch(`${kind}:select`, { id: e.target.value });
@@ -842,9 +896,14 @@ document.addEventListener('click', async e => {
   else if (button.dataset.expand) await expandPanel(button.dataset.expand);
   else if (button.dataset.remote) { const [id, action] = button.dataset.remote.split(':'); await result(api.remoteAction(id, action)); }
   else if (button.dataset.referenceNav) await result(api.referenceAction(button.dataset.referenceNav));
-  else if (button.dataset.referenceTab) await result(api.referenceAction('tab', button.dataset.referenceTab));
+  else if (button.dataset.referenceTab) {
+    referenceTablesOpen = false;
+    renderReference();
+    await result(api.referenceAction('tab', button.dataset.referenceTab));
+  }
   else if (button.dataset.closeReferenceTab) await result(api.referenceAction('close-tab', button.dataset.closeReferenceTab));
   else if (button.dataset.referenceLink) await result(api.referenceAction(e.ctrlKey || e.metaKey ? 'shortcut-tab' : 'shortcut', button.dataset.referenceLink));
+  else if (button.dataset.sheetLink) await result(api.remoteAction('characters', 'shortcut', button.dataset.sheetLink));
   else if (button.dataset.bookmark) {
     closeDialog($('bookmarks-dialog'));
     await result(api.referenceAction('bookmark', button.dataset.bookmark));
@@ -893,9 +952,10 @@ document.addEventListener('click', async e => {
   else if (button.dataset.play) await dispatch('music:play', { id: button.dataset.play });
   else if (button.dataset.deleteTrack) await dispatch('music:remove', { id: button.dataset.deleteTrack });
 });
-const storyBoard = createStoryBoard({ getStory: () => state?.story, dispatch, openDialog, closeDialog, assetURL, imageDraft: noteDraft });
+const storyBoard = createStoryBoard({ getStory: () => state?.story, dispatch, openDialog, closeDialog, assetURL, imageDraft: noteDraft,
+  pinNote: note => beginNotePlacement(note) });
 function selectCharacters(tab) {
-  if (tab === 'sheets' && state?.sites?.showSheets === false) tab = 'gallery';
+  if (tab === 'sheets' && !reference.primary?.characters) tab = 'gallery';
   charactersTab = tab;
   if (!detachedPanel) workspaceTabs[workspaceMode()] = tab;
   for (const [id, panel] of [['sheets', 'sheet-content'], ['gallery', 'gallery'], ['notes', 'story']]) {
@@ -909,13 +969,32 @@ function selectCharacters(tab) {
   syncRemoteBounds();
 }
 function renderCampaignSites() {
-  $('show-sheets').hidden = !state.sites.showSheets;
-  if (!state.sites.showSheets && charactersTab === 'sheets') selectCharacters('gallery');
+  const site = reference.primary?.characters;
+  $('show-sheets').hidden = !site;
+  $('show-sheets').dataset.pixelIcon = site?.icon ?? 'people';
+  if (!site && charactersTab === 'sheets') selectCharacters('gallery');
   renderReference();
 }
 if (!detachedPanel) createCampaignSetup({ getState: () => state, dispatch, context: currentContext, openDialog, closeDialog });
+const systemEditor = !detachedPanel ? createSystemEditor({ getState: () => state, dispatch, context: currentContext, openDialog, closeDialog, toast }) : null;
+if (!isPlayerMap) createSystemChecks({ getRules: () => state.rules, getActor: () => mapActors().get(selectedToken),
+  openDialog, playSound: () => result(api.soundDice()), toast });
+const tableTools = !isPlayerMap ? createTableTools({
+  getState: () => state, dispatch, context: currentContext, openDialog, closeDialog, toast,
+  playSound: () => result(api.soundDice()),
+  openSource: id => result(api.referenceAction('table-source', id)),
+  async note(title, body) {
+    if (!(await dispatch('story:save', { title, body }))?.ok) return false;
+    toast('Карточка добавлена в заметки');
+    return true;
+  },
+  follow: (kind, id) => kind === 'npc' ? dispatch('library:deploy', { id })
+    : detachedPanel ? dispatch('scene:open', { id }) : sessionTools.openScene(state.scenes.find(scene => scene.id === id)),
+}) : null;
 async function openStoryNote(id) {
   if (!state.story.notes.some(note => note.id === id)) return;
+  if (!detachedPanel && detached.includes('characters') &&
+      (await result(api.workspaceCommand({ panel: 'characters', command: 'note', id })))?.sent) return;
   if (expanded && expanded !== 'characters') await expandPanel(expanded);
   selectCharacters('notes');
   storyBoard.reveal(id);
@@ -923,6 +1002,7 @@ async function openStoryNote(id) {
 const sessionTools = createSessionTools({
   getState: () => state, getCampaigns: () => ({ profiles: campaignChoices, active: campaignId }),
   dispatch, campaign: api.campaign, openDialog, closeDialog, askText, showNote: openStoryNote,
+  present: presentImage, imageURL: galleryURL, assetURL, previewMap: api.portalMapPreview,
 });
 const campaignTools = createCampaignTools({
   getState: () => state, getContext: currentContext, dispatch, search: api.campaignSearch,
@@ -938,10 +1018,7 @@ const campaignTools = createCampaignTools({
     }
     if (entry.kind === 'scene') return sessionTools.openScene(state.scenes.find(scene => scene.id === entry.id));
     if (entry.kind === 'note') {
-      const sent = !detachedPanel && detached.includes('characters') &&
-        (await result(api.workspaceCommand({ panel: 'characters', command: 'note', id: entry.id })))?.sent;
-      if (!sent) await openStoryNote(entry.id);
-      return;
+      return openStoryNote(entry.id);
     }
     const action = entry.kind === 'map' ? 'map:select' : 'battle:select';
     if (!(await dispatch(action, { id: entry.parentId ?? entry.id }))?.ok) return;
@@ -1035,7 +1112,7 @@ function renderGalleryImages() {
   }
   $('gallery-list').innerHTML = state.gallery.map(entry => `<button class="gallery-tile" data-gallery-id="${entry.id}"
       aria-pressed="${entry.id === selectedImage}" title="${escapeHTML(entry.title)}">
-      <img src="${assetURL(entry.image)}" alt="" loading="lazy"><span>${escapeHTML(entry.title)}</span>
+      <img src="${assetURL(entry.image, true)}" alt="" loading="lazy" decoding="async"><span>${escapeHTML(entry.title)}</span>
     </button>`).join('');
 }
 ambience.fadeImage($('gallery-image'));
@@ -1048,6 +1125,16 @@ function renderPresentation() {
   if (!isPlayerMap) return;
   $('player-art').hidden = !presentation;
   const image = $('presented-image');
+  const caption = $('player-scene-caption');
+  if (caption.textContent !== (presentation?.caption ?? '')) {
+    caption.textContent = presentation?.caption ?? '';
+    if (presentation?.caption && !ambience.motionReduced()) {
+      caption.getAnimations().forEach(animation => animation.cancel());
+      caption.animate([{ opacity: 0, transform: 'translate(-50%, 8px)' }, { opacity: 1, transform: 'translate(-50%, 0)' }],
+        { duration: 270, easing: 'ease-out' });
+    }
+  }
+  caption.hidden = !presentation?.caption;
   if (presentation) {
     const url = galleryURL(presentation);
     if (image.src !== url) image.src = url;
@@ -1069,7 +1156,7 @@ function showImagePreview(ref) {
   openDialog('image-dialog');
 }
 async function presentImage(ref) {
-  const response = await result(api.showPlayers(ref.source, ref.id));
+  const response = await result(api.showPlayers(ref.source, ref.id, ref.caption));
   if (response?.ok && response.covered && ref.source !== 'map') toast('Сними затемнение в настройках экрана игроков, чтобы показать изображение');
   return response?.ok;
 }
@@ -1302,6 +1389,29 @@ function openCombatantEditor(combatant, template = false, imported = null) {
   portraitDraft.reset([combatant?.image]);
   form.elements.role.value = combatant?.role ?? 'enemy';
   form.elements.initiativeBonus.value = Math.max(-50, Math.min(50, Math.round(combatant?.initiativeBonus ?? 0)));
+  $('initiative-bonus-field').hidden = state.rules.initiative !== 'd20';
+  $('character-sheet').open = !state.rules.dnd;
+  $('character-sheet').hidden = !state.rules.fieldList.length;
+  $('system-speed-label').firstChild.textContent = 'Запас движения · ' + state.rules.unit;
+  form.elements.speed.placeholder = String(state.rules.speed);
+  form.elements.speed.value = combatant?.speed != null ? RulesProfile.amount(combatant.speed, state.rules) : '';
+  const values = RulesProfile.actorSheet(combatant, state.rules);
+  $('character-system-fields').replaceChildren(...state.rules.fieldList.map(field => {
+    const label = document.createElement('label'), heading = document.createElement('span'), input = document.createElement('input');
+    heading.textContent = field.name;
+    heading.dataset.pixelIcon = field.icon;
+    input.name = 'sheet-' + field.id;
+    input.type = field.type === 'check' ? 'checkbox' : field.type === 'text' ? 'text' : 'number';
+    if (input.type === 'checkbox') {
+      label.className = 'checkbox-label';
+      input.checked = values[field.id];
+    } else {
+      input.value = values[field.id];
+      input.min = field.min; input.max = field.max; input.maxLength = 600;
+    }
+    label.append(heading, input);
+    return label;
+  }));
   form.elements.movementSound.value = SoundLibrary.moveSound(combatant?.movementSound);
   $('sound-preview-step').disabled = form.elements.movementSound.value === 'none';
   $('editor-title').textContent = template ? (combatant ? 'Редактировать заготовку' : 'Новая заготовка')
@@ -1339,7 +1449,10 @@ async function saveCombatant(copyTemplate) {
     name: f.get('name'), maxHp: Number(f.get('maxHp')),
     initiativeBonus: Number(form.elements.initiativeBonus.value),
     role: f.get('role'), image: portraitDraft.assets[0] ?? null, movementSound: f.get('movementSound'),
-    tokenSize: Number(f.get('tokenSize')), tokenFrame: f.get('tokenFrame'), visionFeet: Number(f.get('visionFeet'))
+    tokenSize: Number(f.get('tokenSize')), tokenFrame: f.get('tokenFrame'), visionFeet: Number(f.get('visionFeet')),
+    speed: f.get('speed') === '' ? null : RulesProfile.fromDisplay(f.get('speed'), state.rules),
+    sheet: Object.fromEntries(state.rules.fieldList.map(field => [field.id,
+      field.type === 'check' ? f.has('sheet-' + field.id) : f.get('sheet-' + field.id)]))
   };
   if (state.rules.resource) {
     payload.maxResource = Number(f.get('maxResource'));
@@ -1389,8 +1502,24 @@ $('current-turn').addEventListener('click', event => {
   if (expression && state.turn) dispatch('combatant:hp', { id: state.turn, expression });
 });
 $('next-turn').onclick = () => dispatch('combat:next');
+let endCombatContext;
+const endCombatDialog = $('end-combat-dialog');
 $('end-combat').onclick = () => {
-  if (confirm('Завершить бой? Участники и их ХП сохранятся.')) dispatch('combat:end');
+  endCombatContext = currentContext();
+  openDialog(endCombatDialog.id);
+  endCombatDialog.querySelector('[data-close-dialog]').focus();
+};
+$('end-combat-form').onsubmit = async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    if ((await dispatch('combat:end', {}, endCombatContext))?.ok && endCombatDialog.open) {
+      closeDialog(endCombatDialog);
+      $('next-turn').focus({ preventScroll: true });
+    }
+  } finally { button.disabled = false; }
 };
 $('reset-order').onclick = () => dispatch('combat:sort');
 function renderInitiative() {
@@ -1430,13 +1559,13 @@ function openConditions(id) {
   if (!actor) return;
   conditionEdit = { id, context: currentContext() };
   $('condition-actor').textContent = actor.name;
-  $('auto-unconscious').hidden = state.rules.custom || actor.hp !== 0;
-  $('exhaustion-fields').hidden = state.rules.custom;
+  $('auto-unconscious').hidden = !state.rules.dnd || actor.hp !== 0;
+  $('exhaustion-fields').hidden = !state.rules.dnd;
   $('exhaustion-level').value = actor.exhaustion ?? 0;
   $('exhaustion-duration').value = actor.durations?.exhaustion ?? '';
   $('exhaustion-duration').disabled = !actor.exhaustion;
   const selected = new Set(actor.conditions ?? []);
-  const choices = state.rules.custom ? state.rules.conditions : conditionDefinitions.filter(effect => effect.id !== 'exhaustion');
+  const choices = state.rules.dnd ? conditionDefinitions.filter(effect => effect.id !== 'exhaustion') : state.rules.conditions;
   $('condition-list').innerHTML = choices.map(effect =>
     `<div class="condition-duration"><label class="checkbox-label"><input type="checkbox" name="condition" value="${escapeHTML(effect.id)}" ${selected.has(effect.id) ? 'checked' : ''}> ${escapeHTML(effect.name)}</label><input type="number" name="duration-${escapeHTML(effect.id)}" data-duration min="1" max="99" placeholder="—" aria-label="Раундов для состояния ${escapeHTML(effect.name)}" value="${Number(actor.durations?.[effect.id]) || ''}" ${selected.has(effect.id) ? '' : 'disabled'}></div>`
   ).join('') || '<p class="dialog-hint">Добавь состояния в настройках правил кампании.</p>';
@@ -1484,18 +1613,15 @@ tokenSettings.onsubmit = async event => {
   if (visionEdited) fields.visionFeet = resetVision ? null : tokenSettings.elements.visionFeet.valueAsNumber;
   if ((await dispatch('token:settings', fields, context))?.ok && $('token-actions-dialog').open) closeDialog($('token-actions-dialog'));
 };
-$('map-tokens').addEventListener('contextmenu', event => {
-  const token = event.target.closest('[data-token]');
-  if (isPlayerMap || !token) return;
-  event.preventDefault();
-  const entry = state.tokens.find(item => item.combatantId === token.dataset.token);
+function openTokenMenu(id) {
+  const entry = state.tokens.find(item => item.combatantId === id);
   if (!entry) return;
   pickToken(entry.combatantId);
   const actor = mapActors().get(entry.combatantId);
   const defaultVision = TokenStyle.vision(actor?.visionFeet);
   tokenMenu = { id: entry.combatantId, hidden: Boolean(entry.hidden), context: currentContext(), actorVision: defaultVision };
   const elevation = tokenSettings.elements.elevation;
-  elevation.step = state.rules.custom ? 'any' : '1';
+  elevation.step = state.rules.unit === 'фут.' ? '1' : 'any';
   elevation.max = RulesProfile.amount(9999, state.rules);
   elevation.min = -Number(elevation.max);
   $('token-height-label').textContent = 'Высота · ' + state.rules.unit;
@@ -1505,6 +1631,12 @@ $('map-tokens').addEventListener('contextmenu', event => {
   $('token-actions-title').textContent = actor?.name ?? 'Токен';
   $('token-toggle-visibility').textContent = entry.hidden ? 'Показать игрокам' : 'Скрыть от игроков';
   openDialog('token-actions-dialog');
+}
+$('map-tokens').addEventListener('contextmenu', event => {
+  const token = event.target.closest('[data-token]');
+  if (isPlayerMap || !token) return;
+  event.preventDefault();
+  openTokenMenu(token.dataset.token);
 });
 $('token-toggle-visibility').onclick = async () => {
   const { id, hidden, context } = tokenMenu;
@@ -1530,13 +1662,40 @@ $('map-settings').onclick = () => {
   const form = $('grid-form');
   for (const key of ['grid', 'offsetX', 'offsetY', 'opacity', 'color']) form.elements[key].value = state.map[key];
   form.elements.diagonals.value = state.map.diagonals ?? 'equal';
-  form.elements.visible.checked = state.map.visible; openDialog('grid-dialog');
+  form.elements.gridType.value = state.map.gridType ?? 'square';
+  form.elements.gridEven.checked = state.map.gridEven === true;
+  form.elements.visible.checked = state.map.visible;
+  renderGridPreview();
+  openDialog('grid-dialog');
 };
 function readGridSettings(form) {
-  const { grid, offsetX, offsetY, opacity, color, visible, diagonals } = form.elements;
+  const { grid, offsetX, offsetY, opacity, color, visible, diagonals, gridType, gridEven } = form.elements;
   return { grid: Number(grid.value), offsetX: Number(offsetX.value), offsetY: Number(offsetY.value),
-    opacity: Number(opacity.value), color: color.value, visible: visible.checked, diagonals: diagonals.value };
+    opacity: Number(opacity.value), color: color.value, visible: visible.checked, diagonals: diagonals.value,
+    gridType: gridType.value, gridEven: gridEven.checked };
 }
+const gridForm = $('grid-form');
+gridForm.elements.gridType.replaceChildren(...Object.entries(MapGeometry.gridTypes).map(([id, title]) => new Option(title, id)));
+function renderGridPreview() {
+  const map = readGridSettings(gridForm);
+  $('grid-dialog').querySelector('h2').dataset.pixelIcon = MapGeometry.isHex(map) ? 'hex' : 'grid';
+  $('grid-even-field').hidden = !MapGeometry.isHex(map);
+  $('grid-diagonal-field').hidden = map.gridType !== 'square';
+  if (map.grid > 0) {
+    const preview = $('grid-preview'), scale = Math.min(1, 40 / map.grid);
+    const image = preview.querySelector('img');
+    const src = state?.map.image ? assetURL(state.map.image, true) : state?.map.demo === false ? null : 'assets/demo-map.svg';
+    image.hidden = !src;
+    if (src && image.getAttribute('src') !== src) image.src = src;
+    const dimensions = mapImageSize();
+    image.style.width = dimensions.width * scale + 'px';
+    image.style.height = dimensions.height * scale + 'px';
+    MapGeometry.applyGrid(preview, map, scale);
+    const sample = MapGeometry.cellCenter(map, 1, 1);
+    preview.querySelector('.grid-sample-token').style.transform = `translate(${Math.max(18, Math.min(155, sample.x * scale))}px,${Math.max(18, Math.min(65, sample.y * scale))}px)`;
+  }
+}
+gridForm.oninput = renderGridPreview;
 $('grid-form').onsubmit = async e => {
   e.preventDefault();
   const response = await dispatch('map:settings', readGridSettings(e.target), gridContext);
@@ -1550,9 +1709,27 @@ const mapTemplates = createMapTemplates({
     if (!template) return;
     templateMenu = { id: template.id, context: currentContext() };
     $('map-template-title').textContent = `${measurementNames[template.kind]} · ${mapDistance(template.feet)}`;
+    const fields = $('map-template-form').elements;
+    fields.kind.value = template.kind;
+    fields.distance.value = RulesProfile.amount(template.feet, state.rules);
+    fields.distance.max = RulesProfile.amount(500, state.rules);
+    fields.x.value = template.x;
+    fields.y.value = template.y;
+    fields.angle.value = template.angle * 180 / Math.PI;
+    fields.color.value = template.color ?? '#80cbe3';
+    $('template-distance-label').textContent = 'Размер · ' + state.rules.unit;
     openDialog('map-template-dialog');
   },
 });
+$('map-template-form').onsubmit = async event => {
+  event.preventDefault();
+  const { id, context } = templateMenu;
+  const fields = event.currentTarget.elements;
+  const payload = { id, kind: fields.kind.value, x: fields.x.valueAsNumber, y: fields.y.valueAsNumber,
+    angle: fields.angle.valueAsNumber * Math.PI / 180, color: fields.color.value,
+    feet: RulesProfile.fromDisplay(fields.distance.valueAsNumber, state.rules) };
+  if ((await dispatch('template:edit', payload, context))?.ok && $('map-template-dialog').open) closeDialog($('map-template-dialog'));
+};
 $('map-template-remove').onclick = async () => {
   const { id, context } = templateMenu;
   if ((await dispatch('template:remove', { id }, context))?.ok && $('map-template-dialog').open) {
@@ -1692,7 +1869,35 @@ $('map-item-form').onsubmit = async event => {
 function pickToken(id) {
   selectedToken = id;
   for (const token of $('map-tokens').children) token.classList.toggle('selected-token', token.dataset.token === id);
+  positionTokenTools();
 }
+function positionTokenTools() {
+  const tools = $('token-tools-inline');
+  const token = !isPlayerMap && !draggingToken && !placement && !mapScene.isEditing() && selectedToken &&
+    $('map-tokens').querySelector('[data-token="' + CSS.escape(selectedToken) + '"]');
+  if (!token || !viewport.getClientRects().length) { tools.hidden = true; return; }
+  const view = viewport.getBoundingClientRect(), box = token.getBoundingClientRect();
+  if (box.right <= view.left || box.left >= view.right || box.bottom <= view.top || box.top >= view.bottom) { tools.hidden = true; return; }
+  tools.hidden = false;
+  const width = tools.offsetWidth, height = tools.offsetHeight;
+  const left = Math.max(view.left + 3, Math.min(view.right - width - 3, box.left + (box.width - width) / 2));
+  const top = box.top - height >= view.top ? box.top - height : Math.min(view.bottom - height, box.bottom);
+  tools.style.left = left + 'px';
+  tools.style.top = top + 'px';
+  const active = state.combatants.some(actor => actor.id === selectedToken);
+  tools.querySelector('[data-token-quick="health"]').disabled = !active;
+  tools.querySelector('[data-token-quick="conditions"]').disabled = !active;
+}
+$('token-tools-inline').onclick = event => {
+  const action = event.target.closest('button')?.dataset.tokenQuick;
+  const actor = state.combatants.find(actor => actor.id === selectedToken);
+  const token = state.tokens.find(token => token.combatantId === selectedToken);
+  if (!token) return;
+  if (action === 'health' && actor) openCombatantEditor(actor);
+  if (action === 'conditions' && actor) openConditions(actor.id);
+  if (action === 'settings') openTokenMenu(token.combatantId);
+  if (action === 'visibility') dispatch('token:visibility', { id: token.combatantId, hidden: !token.hidden });
+};
 function setPlacement(value) {
   if (value) mapTools?.close();
   placement = value;
@@ -1700,6 +1905,7 @@ function setPlacement(value) {
   hint.hidden = !placement;
   hint.textContent = placement ? `${placement.name} · выбери клетку · Esc отменяет` : '';
   viewport.classList.toggle('placing-token', !!placement);
+  positionTokenTools();
 }
 async function beginPlacement(kind, id, context = currentContext()) {
   if (detachedPanel) return result(api.placeToken({ kind, id, ...context }));
@@ -1717,9 +1923,7 @@ function placementCell(event) {
   const { map } = state;
   const point = mapPointAt(event.clientX, event.clientY), zoom = boardLayout.zoom;
   if (point.x < 0 || point.y < 0 || point.x >= boardLayout.width || point.y >= boardLayout.height) return null;
-  const col = Math.max(0, Math.min(2000, Math.floor((point.x / zoom - map.offsetX) / map.grid)));
-  const row = Math.max(0, Math.min(2000, Math.floor((point.y / zoom - map.offsetY) / map.grid)));
-  return { col, row };
+  return MapGeometry.cellAt(map, point.x / zoom, point.y / zoom);
 }
 async function pickEventCells(initial, done) {
   mapTools?.close();
@@ -1778,7 +1982,22 @@ async function putItem(item, cell, map, context) {
   const a = MapGeometry.cellCenter(map, cell.col, cell.row);
   return dispatch('terrain:add', { kind: 'item', name: item.name, image: item.image, a }, context);
 }
-let pinsKey = [];
+let pinsKey = [], pendingPinRemoval;
+const removeMapPinDialog = $('remove-map-pin-dialog');
+$('remove-map-pin-form').onsubmit = async event => {
+  event.preventDefault();
+  const removal = pendingPinRemoval;
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  if (!removal || button.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await dispatch('map:unpin', { id: removal.id }, removal.context);
+    if (response?.ok && removeMapPinDialog.open && pendingPinRemoval === removal) {
+      closeDialog(removeMapPinDialog);
+      $('map-viewport').focus({ preventScroll: true });
+    }
+  } finally { button.disabled = false; }
+};
 function renderNotePins(zoom) {
   const key = [campaignId, state.notePins, state.notePins.length ? state.story.notes : null, zoom];
   if (key.every((value, index) => value === pinsKey[index])) return;
@@ -1787,18 +2006,23 @@ function renderNotePins(zoom) {
   const layer = $('map-note-pins');
   const focused = document.activeElement?.dataset.notePin;
   layer.replaceChildren(...state.notePins.filter(pin => notes.has(pin.noteId)).map(pin => {
-    const button = document.createElement('button');
+    const button = document.createElement('button'), caption = document.createElement('span');
     button.type = 'button';
     button.dataset.notePin = pin.id;
-    button.dataset.pixelIcon = 'scroll';
-    button.title = notes.get(pin.noteId) + ' · ПКМ — убрать метку';
-    button.setAttribute('aria-label', notes.get(pin.noteId));
+    button.dataset.pixelIcon = 'pin';
+    caption.textContent = pin.title || notes.get(pin.noteId);
+    button.append(caption);
+    button.title = caption.textContent + ' · ПКМ — убрать метку';
+    button.setAttribute('aria-label', 'Открыть заметку «' + caption.textContent + '»');
     button.style.left = pin.x * zoom + 'px';
     button.style.top = pin.y * zoom + 'px';
     button.onclick = () => openStoryNote(pin.noteId);
     button.oncontextmenu = event => {
       event.preventDefault();
-      if (confirm('Убрать метку с карты?')) dispatch('map:unpin', { id: pin.id });
+      pendingPinRemoval = { id: pin.id, context: currentContext() };
+      $('remove-map-pin-name').textContent = caption.textContent;
+      button.focus({ preventScroll: true });
+      openDialog(removeMapPinDialog.id);
     };
     return button;
   }));
@@ -1807,16 +2031,25 @@ function renderNotePins(zoom) {
 $('pin-map-note').onclick = () => {
   if (!state.story.notes.length) return toast('Сначала создай заметку на сюжетной доске');
   $('map-note-choice').replaceChildren(...state.story.notes.map(note => new Option(note.title, note.id)));
+  $('map-note-caption').value = '';
   openDialog('map-note-dialog');
 };
+async function beginNotePlacement(note, caption) {
+  if (detachedPanel === 'characters') {
+    await result(api.pinNote({ id: note.id, expectedCampaignId: campaignId }));
+    return;
+  }
+  if (expanded && expanded !== 'map') await expandPanel(expanded);
+  mapScene.hideEditor();
+  setPlacement({ kind: 'note', id: note.id, context: currentContext(), name: caption || note.title, caption });
+  viewport.focus({ preventScroll: true });
+}
 $('map-note-form').onsubmit = event => {
   event.preventDefault();
   const note = state.story.notes.find(entry => entry.id === $('map-note-choice').value);
   if (!note) return;
   closeDialog($('map-note-dialog'));
-  mapScene.hideEditor();
-  setPlacement({ kind: 'note', id: note.id, context: currentContext(), name: note.title });
-  viewport.focus({ preventScroll: true });
+  beginNotePlacement(note, $('map-note-caption').value.trim());
 };
 $('undo-map').onclick = () => result(api.undoMap(currentContext()));
 $('open-player-preview').onclick = () => result(api.detach('preview'));
@@ -1826,7 +2059,7 @@ async function placeAt(event, entry) {
   if (!cell) return toast('Выбери клетку внутри карты');
   const payload = { id: entry.id, ...cell };
   const alreadyOnMap = state.tokens.some(token => token.combatantId === entry.id);
-  const response = entry.kind === 'note' ? await dispatch('map:pin', { noteId: entry.id, ...MapGeometry.cellCenter(state.map, cell.col, cell.row) }, entry.context)
+  const response = entry.kind === 'note' ? await dispatch('map:pin', { noteId: entry.id, title: entry.caption, ...MapGeometry.cellCenter(state.map, cell.col, cell.row) }, entry.context)
     : entry.kind === 'portal' ? await dispatch('terrain:add', { kind: 'portal', name: entry.name, targetMapId: entry.targetMapId,
       exit: entry.exit, a: MapGeometry.cellCenter(state.map, cell.col, cell.row) }, entry.context)
     : entry.kind === 'item' ? await putItem(entry, cell, state.map, entry.context)
@@ -1888,15 +2121,24 @@ function layoutMap() {
   if (!boardLayout || !viewport.clientWidth || !viewport.clientHeight) return;
   const frame = $('map-frame');
   boardProjection = MapGeometry.project({ ...boardLayout, viewportWidth: viewport.clientWidth, viewportHeight: viewport.clientHeight });
-  const [a, b, c, d] = boardProjection.matrix;
-  const { width, height } = mapImageSize();
-  mapArtwork.setDetail(Math.max(width * Math.hypot(a, b), height * Math.hypot(c, d)) * boardLayout.zoom * devicePixelRatio);
   frame.style.width = boardProjection.width + 'px';
   frame.style.height = boardProjection.height + 'px';
   $('map-world').style.transform = `matrix(${boardProjection.matrix.join(',')})`;
   const fitted = boardLayout.mode !== 'follow';
   viewport.classList.toggle('fitted-map', fitted);
   if (fitted) viewport.scrollTo(0, 0);
+  updateArtworkView();
+}
+function updateArtworkView() {
+  if (!boardProjection || !boardLayout) return;
+  const { matrix } = boardProjection, { zoom } = boardLayout;
+  const [a, b, c, d] = matrix;
+  const { width, height } = mapImageSize();
+  const { scrollLeft: x, scrollTop: y, clientWidth: w, clientHeight: h } = viewport;
+  const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([x, y]) => MapGeometry.inverse(matrix, x, y));
+  const xs = corners.map(point => point.x / zoom), ys = corners.map(point => point.y / zoom);
+  mapArtwork.setViewport(Math.max(width * Math.hypot(a, b), height * Math.hypot(c, d)) * zoom * devicePixelRatio,
+    { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys), zoom });
 }
 function mapPointAt(x, y) {
   const frame = $('map-frame').getBoundingClientRect();
@@ -1904,13 +2146,21 @@ function mapPointAt(x, y) {
 }
 function positionToken(token, map, col, row, zoom = map.zoom) {
   const size = TokenStyle.size(token.dataset.size);
-  const unit = map.grid * zoom, inset = Math.max(0, (1 - size) / 2);
-  token.style.left = `${map.offsetX * zoom + (col + inset) * unit}px`;
-  token.style.top = `${map.offsetY * zoom + (row + inset) * unit}px`;
+  const unit = map.grid * zoom;
+  const geometry = MapGeometry.gridGeometry(map);
+  const previous = tokenPositions.get(token);
+  if (previous?.col === col && previous.row === row && previous.zoom === zoom && previous.geometry === geometry) return;
+  const { x, y } = MapGeometry.tokenCenter(map, { col, row, size });
+  token.style.left = `${x * zoom - unit * size / 2}px`;
+  token.style.top = `${y * zoom - unit * size / 2}px`;
   token.style.setProperty('--token-span', `${unit * size}px`);
-  tokenPositions.set(token, { col, row, zoom, grid: map.grid, x: map.offsetX, y: map.offsetY });
+  tokenPositions.set(token, { col, row, zoom, geometry });
 }
-viewport.addEventListener('scroll', queueMapCamera, { passive: true });
+let artworkFrame;
+viewport.addEventListener('scroll', () => {
+  queueMapCamera();
+  if (!artworkFrame) artworkFrame = requestAnimationFrame(() => { artworkFrame = 0; updateArtworkView(); positionTokenTools(); });
+}, { passive: true });
 new ResizeObserver(() => {
   layoutMap();
   if (isPlayerMap) paintPlayerMap();
@@ -2218,12 +2468,12 @@ $('map-tokens').addEventListener('dblclick', e => {
 $('map-tokens').addEventListener('focusin', e => {
   if (!isPlayerMap && e.target.dataset.token) pickToken(e.target.dataset.token);
 });
-function drawMovementRuler(map, cells, blocked) {
+function drawMovementRuler(map, cells, blocked, size, budget) {
   const layer = $('movement-ruler');
   const frame = $('map-frame').getBoundingClientRect(), view = viewport.getBoundingClientRect();
   const [a, b, c, d, x, y] = boardProjection.matrix;
   const points = cells.map(cell => {
-    const center = MapGeometry.cellCenter(map, cell.col, cell.row);
+    const center = MapGeometry.tokenCenter(map, { ...cell, size });
     return { x: (a * center.x + c * center.y) * boardLayout.zoom + x + frame.left - view.left,
       y: (b * center.x + d * center.y) * boardLayout.zoom + y + frame.top - view.top };
   });
@@ -2235,7 +2485,12 @@ function drawMovementRuler(map, cells, blocked) {
   layer.dataset.blocked = String(blocked);
   layer.querySelector('polyline').setAttribute('points', points.map(point => `${point.x},${point.y}`).join(' '));
   const label = layer.querySelector('output');
-  label.textContent = mapDistance(MapGeometry.routeDistance(cells, map.diagonals === 'alternating')) + (blocked ? ' · преграда' : '');
+  const cost = MapGeometry.movementCost(map, cells, state.zones, size);
+  const remaining = budget == null ? null : budget - cost;
+  const description = mapDistance(cost) + (blocked ? ' · преграда' : remaining < 0
+    ? ' · сверх запаса ' + mapDistance(-remaining) : remaining == null ? '' : ' · осталось ' + mapDistance(remaining));
+  if (label.textContent !== description) label.textContent = description;
+  layer.dataset.overBudget = String(remaining < 0);
   const end = points.at(-1);
   label.style.left = Math.max(0, Math.min(end.x + 10, viewport.clientWidth - label.offsetWidth - 2)) + 'px';
   label.style.top = Math.max(0, Math.min(end.y - 32, viewport.clientHeight - label.offsetHeight - 2)) + 'px';
@@ -2255,12 +2510,14 @@ $('map-tokens').addEventListener('pointerdown', e => {
   const options = { signal: listeners.signal };
   const waypoints = [];
   const actor = mapActors().get(id), size = TokenStyle.size(actor?.tokenSize);
+  const budget = state.turn === id
+    ? (actor?.speed ?? RulesProfile.fromDisplay(state.rules.speed, state.rules)) - (state.movementUsed ?? 0) : null;
   const movementSound = SoundLibrary.moveSound(actor?.movementSound);
   const grab = mapPointAt(e.clientX, e.clientY);
-  const grabCol = Math.floor((grab.x / z - m.offsetX) / m.grid) - original.col;
-  const grabRow = Math.floor((grab.y / z - m.offsetY) / m.grid) - original.row;
+  const anchor = (m.gridType ?? 'square') === 'square' ? MapGeometry.cellCenter(m, original.col, original.row) : MapGeometry.tokenCenter(m, original);
+  const grabX = grab.x / z - anchor.x, grabY = grab.y / z - anchor.y;
   let lastStep = -Infinity;
-  let position = original, cursor = original, moved = false, blocked = false, previewFrame = 0;
+  let position = original, cursor = original, moved = false, blocked = false, moveFrame = 0, pendingInput;
   const mirrors = () => detached.some(panel => panel === 'map' || panel === 'preview' || panel === 'lan');
   const sameCell = (a, b) => a.col === b.col && a.row === b.row;
   const refresh = () => {
@@ -2269,21 +2526,15 @@ $('map-tokens').addEventListener('pointerdown', e => {
       moved = true;
       position = cursor;
     }
-    drawMovementRuler(m, [original, ...waypoints, position], blocked);
+    drawMovementRuler(m, [original, ...waypoints, position], blocked, size, budget);
     positionToken(token, m, position.col, position.row, z);
-    if ((previewsFog || mirrors()) && !previewFrame) {
-      previewFrame = requestAnimationFrame(() => {
-        previewFrame = 0;
-        const preview = { id, ...position, waypoints };
-        if (previewsFog) mapScene.previewFog(state, boardLayout, preview);
-        if (mirrors() && !original.hidden) mirrorMap({ token: preview }, context.expectedMapId);
-      });
-    }
+    const preview = { id, ...position, waypoints };
+    if (previewsFog) mapScene.previewFog(state, boardLayout, preview);
+    if (mirrors() && !original.hidden) mirrorMap({ token: preview }, context.expectedMapId);
   };
-  const move = event => {
+  const moveNow = event => {
     const point = mapPointAt(event.clientX, event.clientY);
-    const target = { col: Math.max(0, Math.min(2000, Math.floor((point.x / z - m.offsetX) / m.grid) - grabCol)),
-      row: Math.max(0, Math.min(2000, Math.floor((point.y / z - m.offsetY) / m.grid) - grabRow)) };
+    const target = MapGeometry.cellAt(m, point.x / z - grabX, point.y / z - grabY);
     if (sameCell(target, cursor)) return;
     cursor = target;
     const previous = position;
@@ -2293,7 +2544,21 @@ $('map-tokens').addEventListener('pointerdown', e => {
       retro?.play(movementSound, 'movement');
     }
   };
+  const flushMove = () => {
+    if (moveFrame) cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    if (pendingInput) {
+      const event = pendingInput;
+      pendingInput = null;
+      moveNow(event);
+    }
+  };
+  const move = event => {
+    pendingInput = event;
+    if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
+  };
   rulerShortcut = undo => {
+    flushMove();
     if (undo && waypoints.length) {
       waypoints.pop();
       position = waypoints.at(-1) ?? original;
@@ -2303,12 +2568,14 @@ $('map-tokens').addEventListener('pointerdown', e => {
     refresh();
   };
   const finish = async commit => {
+    if (commit) flushMove();
+    else if (moveFrame) cancelAnimationFrame(moveFrame);
     listeners.abort();
     draggingToken = false; token.classList.remove('dragging');
     cancelTokenDrag = null;
     rulerShortcut = null;
     $('movement-ruler').hidden = true;
-    cancelAnimationFrame(previewFrame);
+    positionTokenTools();
     if (commit && (waypoints.length || !sameCell(position, original))) {
       if (!(await dispatch('token:move', { id, col: position.col, row: position.row, waypoints }, context))?.ok) renderMap();
     }
@@ -2421,6 +2688,11 @@ async function focusToken(id) {
 }
 $('updates').onclick = () => result(api.update(currentUpdate?.phase === 'available' ? 'download' : currentUpdate?.phase === 'downloaded' ? 'install' : 'check'));
 api.onStatus(status => {
+  if (status.scope === 'save-failed') return toast(status.text);
+  if (status.scope === 'scene-opened' && !detachedPanel) {
+    sessionTools.sceneOpened(state.scenes.find(scene => scene.id === status.id));
+    return;
+  }
   if (status.scope === 'update') { updateUI(status); if (['available', 'downloaded', 'error', 'latest'].includes(status.phase)) toast(status.text); }
   else if (status.scope === 'appearance-theme') renderTheme(status.theme);
   else if (status.scope === 'main-fullscreen') renderMainFullscreen(status.active);
@@ -2453,9 +2725,13 @@ api.onStatus(status => {
   else if (status.scope === 'zone-events') toast(status.zones.map(zone => zone.message ? `${zone.title} · ${zone.message}` : zone.title).join('\n'));
   else if (status.scope === 'map-focus') focusToken(status.id);
   else if (status.scope === 'map-place' && !detachedPanel) beginPlacement(status.kind, status.id, status);
+  else if (status.scope === 'map-pin-start' && !detachedPanel) {
+    const note = state.story.notes.find(note => note.id === status.id);
+    if (note) beginNotePlacement(note);
+  }
   else if (status.scope === 'reference') {
     reference = status;
-    if (!isPlayerMap) renderReference();
+    if (!isPlayerMap && state) renderCampaignSites();
   }
   else if (status.scope === 'player-fullscreen' && isPlayerMap) {
     document.body.classList.toggle('player-fullscreen', status.active);
@@ -2532,7 +2808,9 @@ function readWindowState(value) {
   if (switched) {
     mapTools?.close();
     mapTemplates.select(null);
-    for (const id of ['grid-dialog', 'map-portal-editor', 'map-portal-travel', 'token-actions-dialog', 'map-template-dialog']) if ($(id).open) closeDialog($(id));
+    for (const id of ['grid-dialog', 'map-portal-editor', 'map-portal-travel', 'token-actions-dialog', 'map-template-dialog', 'remove-map-pin-dialog']) {
+      if ($(id).open) closeDialog($(id));
+    }
   }
   if (switched || state?.activeBattleId !== value.state.activeBattleId) setPlacement(null);
   if (switched) selectedToken = null;
@@ -2614,7 +2892,7 @@ function applyWindowPatch(patch) {
   if (layoutChanged) renderLayout();
   if (updated('sites')) renderCampaignSites();
   campaignTools.render(campaignChanged ? null : before);
-  const slotsChanged = updated('battleChoices', 'mapChoices', 'activeBattleId', 'activeMapId');
+  const slotsChanged = updated('battleChoices', 'mapChoices', 'activeBattleId', 'activeMapId', 'floorChoices');
   if (slotsChanged) renderSlots();
   const placementChanged = next.tokens !== before.tokens &&
     (next.tokens.length !== before.tokens.length || next.tokens.some((token, index) => token.combatantId !== before.tokens[index].combatantId));
@@ -2627,6 +2905,7 @@ function applyWindowPatch(patch) {
   if (updated('library') && $('library-dialog').open) renderLibrary();
   if ((updated('gallery') || metadata('recentImages', 'presentation')) && charactersTab === 'gallery') renderGallery();
   if (updated('story') && charactersTab === 'notes') storyBoard.render();
+  if (referenceTablesOpen && updated('rules', 'customTables')) tableTools.render();
   if (!detachedPanel && (before.layout.mode !== next.layout.mode ||
       updated('scenes') || metadata('campaigns', 'detached'))) sessionTools.render();
   if (layoutChanged || slotsChanged) requestAnimationFrame(syncRemoteBounds);
@@ -2651,11 +2930,6 @@ api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(v
   musicPosition = initial.musicPosition;
   $('combatant-role').replaceChildren(...Object.entries(combatRoles).map(([id, label]) => new Option(label, id)));
   $('combat-role-filter').append(...Object.entries(combatRoles).map(([id, label]) => new Option(label, id)));
-  const referenceIcons = { classes: 'people', races: 'people', spells: 'spark', monsters: 'swords', armor: 'shield',
-    weapons: 'swords', gear: 'bag', items: 'spark', conditions: 'heart' };
-  $('reference-links').innerHTML = initial.referenceLinks.map(link =>
-    `<button type="button" data-pixel-icon="${referenceIcons[link.id] ?? 'book'}" data-reference-link="${link.id}" title="${escapeHTML(link.name)}">${escapeHTML(link.name)}</button>`
-  ).join('');
   playerBlackout = initial.playerBlackout;
   $('version').textContent = `v${initial.version}`;
   if (detachedPanel) {
@@ -2685,7 +2959,11 @@ api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(v
   for (const patch of pendingState.splice(0)) applyWindowPatch(patch);
   if (!isPlayerMap) renderCampaignSites();
   queueMapCamera();
-  if (!detachedPanel) ambience.start({ openDialog, closeDialog, showAtStart: initial.welcomeAtStart, showTip: toast });
+  if (!detachedPanel) {
+    const needsProfile = initial.systemSetup && !state.systemChosen;
+    const showWelcome = ambience.start({ openDialog, closeDialog, showAtStart: initial.welcomeAtStart && !needsProfile, showTip: toast });
+    if (needsProfile) systemEditor.open(() => { if (initial.welcomeAtStart) showWelcome(); });
+  }
   const now = new Date(), month = now.getMonth(), day = now.getDate();
   $('holiday-lights').hidden = !!detachedPanel || !(month === 11 || month === 10 && day >= 20 || month === 0 && day <= 14);
 })();

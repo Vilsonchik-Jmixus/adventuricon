@@ -65,13 +65,13 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     for (const node of previous.values()) node.remove();
   }
 
-  function prepareCanvas(canvas, width, height) {
+  function prepareCanvas(canvas, width, height, clear = true) {
     const scale = Math.min(1, 1800 / Math.max(width, height));
     const w = Math.max(1, Math.ceil(width * scale)), h = Math.max(1, Math.ceil(height * scale));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-    ctx.clearRect(0, 0, width, height);
+    if (clear) ctx.clearRect(0, 0, width, height);
     return ctx;
   }
 
@@ -126,7 +126,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
 
   function renderExploredFog(state, width, height) {
     const { grid, offsetX, offsetY } = state.map;
-    const key = JSON.stringify([state.activeMapId, grid, offsetX, offsetY, width, height]);
+    const key = [state.activeMapId, MapGeometry.gridGeometry(state.map), width, height].join(':');
     if (exploredKey === key && exploredCells === state.fog.explored) return;
     exploredKey = key;
     exploredCells = state.fog.explored;
@@ -140,9 +140,19 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     for (const cell of exploredCells) {
       const comma = cell.indexOf(',');
       if (comma < 0) continue;
-      const y = Number(cell.slice(comma + 1)) * grid + offsetY;
+      const col = Number(cell.slice(0, comma)), row = Number(cell.slice(comma + 1));
+      if (MapGeometry.isHex(state.map)) {
+        const center = MapGeometry.cellCenter(state.map, col, row);
+        if (center.x + grid < 0 || center.x - grid > width || center.y + grid < 0 || center.y - grid > height) continue;
+        const [first, ...corners] = MapGeometry.hexCorners(state.map, center);
+        ctx.moveTo(first.x, first.y);
+        for (const point of corners) ctx.lineTo(point.x, point.y);
+        ctx.closePath();
+        continue;
+      }
+      const y = row * grid + offsetY;
       if (y >= height || y + grid <= 0) continue;
-      const x = Number(cell.slice(0, comma)) * grid + offsetX;
+      const x = col * grid + offsetX;
       if (x < width && x + grid > 0) ctx.rect(x, y, grid, grid);
     }
     ctx.fill();
@@ -162,8 +172,8 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       const { col, row } = id === preview?.id ? preview : token;
       return { id, col, row, size: TokenStyle.size(actor?.tokenSize), range: TokenStyle.vision(token.visionFeet ?? actor?.visionFeet) / 5 };
     });
-    const { grid, offsetX, offsetY } = state.map;
-    const geometry = `${state.activeMapId}:${grid}:${offsetX}:${offsetY}`;
+    const { grid } = state.map;
+    const geometry = `${state.activeMapId}:${MapGeometry.gridGeometry(state.map)}`;
     if (sightCacheWalls !== walls || sightCacheMap !== geometry) {
       sightCache = new Map();
       sightCacheWalls = walls;
@@ -173,28 +183,58 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     const sameOrigin = (a, b) => a?.id === b.id && a.col === b.col && a.row === b.row && a.size === b.size && a.range === b.range;
     if (fogKey?.walls === walls && fogKey.geometry === geometry && fogKey.origins.length === origins.length &&
         fogKey.origins.every((origin, index) => sameOrigin(origin, origins[index]))) return;
+    const previous = fogKey;
     fogKey = { walls, origins, geometry };
     const updatedSight = new Map();
     visible.clear();
-    const ctx = prepareCanvas(fogLayer, width, height);
+    for (const token of origins) {
+      const cached = sightCache.get(token.id);
+      let sight = cached;
+      if (!sameOrigin(cached?.token, token)) {
+        const center = MapGeometry.tokenCenter(state.map, token), radius = grid * token.range;
+        sight = { token, center, radius, cells: readOnly ? MapGeometry.visibleCells(state.map, [token], walls) : null,
+          outline: MapGeometry.lightPolygon(center, radius, walls, grid) };
+      }
+      updatedSight.set(token.id, sight);
+      if (sight.cells) for (const cell of sight.cells) visible.add(cell);
+    }
+    let area = { left: 0, top: 0, right: width, bottom: height };
+    if (previous?.walls === walls && previous.geometry === geometry) {
+      const affected = [
+        ...[...sightCache.values()].filter(sight => updatedSight.get(sight.token.id) !== sight),
+        ...[...updatedSight.values()].filter(sight => sightCache.get(sight.token.id) !== sight)
+      ];
+      // Include a few canvas pixels around antialiased polygon edges.
+      const pad = 3 * Math.max(1, Math.max(width, height) / 1800);
+      if (affected.length) area = {
+        left: Math.max(0, Math.min(...affected.map(({ center, radius }) => center.x - radius - pad))),
+        top: Math.max(0, Math.min(...affected.map(({ center, radius }) => center.y - radius - pad))),
+        right: Math.min(width, Math.max(...affected.map(({ center, radius }) => center.x + radius + pad))),
+        bottom: Math.min(height, Math.max(...affected.map(({ center, radius }) => center.y + radius + pad))),
+      };
+    }
+    sightCache = updatedSight;
+    if (area.right <= area.left || area.bottom <= area.top) return;
+    const ctx = prepareCanvas(fogLayer, width, height, false);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+    ctx.clip();
+    ctx.clearRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
     ctx.drawImage(exploredLayer, 0, 0, width, height);
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = '#fff';
-    for (const token of origins) {
-      const cached = sightCache.get(token.id);
-      const sight = sameOrigin(cached?.token, token) ? cached : {
-        token, cells: readOnly ? MapGeometry.visibleCells(state.map, [token], walls) : null,
-        outline: MapGeometry.lightPolygon(MapGeometry.tokenCenter(state.map, token), grid * token.range, walls, grid)
-      };
-      updatedSight.set(token.id, sight);
-      if (sight.cells) for (const cell of sight.cells) visible.add(cell);
+    for (const sight of updatedSight.values()) {
+      const { center, radius, outline } = sight;
+      if (center.x + radius < area.left || center.x - radius > area.right ||
+          center.y + radius < area.top || center.y - radius > area.bottom || !outline.length) continue;
       ctx.beginPath();
-      for (const { x, y } of sight.outline) ctx.lineTo(x, y);
+      ctx.moveTo(outline[0].x, outline[0].y);
+      for (const { x, y } of outline.slice(1)) ctx.lineTo(x, y);
       ctx.closePath();
       ctx.fill();
     }
-    sightCache = updatedSight;
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
   }
 
   function syncEditor(terrain) {
@@ -249,10 +289,9 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
   function renderItems(state, layout) {
     const visibility = readOnly && !fogLayer.hidden ? visible : null;
     const { terrain } = state;
-    const { grid, offsetX, offsetY } = state.map;
     const items = terrain.filter(item => {
       if (item.kind !== 'item') return false;
-      const col = Math.floor((item.a.x - offsetX) / grid), row = Math.floor((item.a.y - offsetY) / grid);
+      const { col, row } = MapGeometry.cellAt(state.map, item.a.x, item.a.y, false);
       return !visibility || visibility.has(`${col},${row}`);
     });
     const key = [layout.zoom, ...items];
@@ -474,6 +513,20 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
 
   function tokenVisible(token, size) {
     if (fogLayer.hidden) return true;
+    const { map } = getState();
+    if (MapGeometry.isHex(map) || map.gridType === 'free') {
+      const point = MapGeometry.tokenCenter(map, { ...token, size });
+      if (size <= 1) {
+        const cell = MapGeometry.cellAt(map, point.x, point.y, false);
+        return visible.has(`${cell.col},${cell.row}`);
+      }
+      const radius = map.grid * size / 2;
+      const cells = MapGeometry.cellsInBox(map, point.x - radius, point.y - radius, point.x + radius, point.y + radius);
+      return cells.some(({ col, row }) => {
+        const center = MapGeometry.cellCenter(map, col, row);
+        return Math.hypot(center.x - point.x, center.y - point.y) <= radius && visible.has(`${col},${row}`);
+      });
+    }
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) if (visible.has(`${token.col + x},${token.row + y}`)) return true;
     }

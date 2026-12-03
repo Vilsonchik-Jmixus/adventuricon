@@ -32,6 +32,8 @@ const MapGeometry = (() => {
   const delta = (a, b) => ({ x: b.x - a.x, y: b.y - a.y });
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const wallLists = new WeakMap();
+  const wallChunks = new WeakMap();
+  const chunkSize = 512;
   function blockingWalls(terrain) {
     let walls = wallLists.get(terrain);
     if (!walls) {
@@ -40,35 +42,213 @@ const MapGeometry = (() => {
     }
     return walls;
   }
-  const cellCenter = (map, col, row) => ({
-    x: map.offsetX + (col + 0.5) * map.grid, y: map.offsetY + (row + 0.5) * map.grid,
-  });
-  const validCell = cell => !!cell && [cell.col, cell.row].every(n => Number.isInteger(n) && n >= 0 && n <= 2000);
-  function footprintsOverlap(a, b) {
+  function localWalls(walls, left, top, right, bottom) {
+    if (walls.length < 24) return walls;
+    const x1 = Math.floor(left / chunkSize), x2 = Math.floor(right / chunkSize);
+    const y1 = Math.floor(top / chunkSize), y2 = Math.floor(bottom / chunkSize);
+    if ((x2 - x1 + 1) * (y2 - y1 + 1) > 400) return walls;
+    let index = wallChunks.get(walls);
+    if (!index) {
+      index = { chunks: new Map(), overflow: [] };
+      for (const wall of walls) {
+        const x1 = Math.floor(Math.min(wall.a.x, wall.b.x) / chunkSize), x2 = Math.floor(Math.max(wall.a.x, wall.b.x) / chunkSize);
+        const y1 = Math.floor(Math.min(wall.a.y, wall.b.y) / chunkSize), y2 = Math.floor(Math.max(wall.a.y, wall.b.y) / chunkSize);
+        if ((x2 - x1 + 1) * (y2 - y1 + 1) > 96) { index.overflow.push(wall); continue; }
+        for (let x = x1; x <= x2; x++) {
+          for (let y = y1; y <= y2; y++) {
+            const key = x + ',' + y;
+            if (!index.chunks.has(key)) index.chunks.set(key, []);
+            index.chunks.get(key).push(wall);
+          }
+        }
+      }
+      wallChunks.set(walls, index);
+    }
+    const found = new Set(index.overflow);
+    for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) {
+      for (const wall of index.chunks.get(x + ',' + y) ?? []) found.add(wall);
+    }
+    return [...found];
+  }
+  const gridTypes = { square: 'Квадраты', 'hex-point': 'Соты · вершиной вверх', 'hex-flat': 'Соты · гранью вверх', free: 'Без сетки' };
+  const isHex = map => map?.gridType === 'hex-point' || map?.gridType === 'hex-flat';
+  const gridGeometry = map => [map.grid, map.offsetX, map.offsetY, map.gridType ?? 'square', !!map.gridEven].join(':');
+  const stagger = (n, parity) => Math.floor((n + parity) / 2);
+  function hexAxes(map, col, row) {
+    return map.gridType === 'hex-flat' ? [row, col] : [col, row];
+  }
+  function cellCenter(map, col, row) {
+    if (isHex(map)) {
+      const [u, v] = hexAxes(map, col, row);
+      const step = map.grid * Math.sqrt(3) / 2;
+      const across = (u + .5 + ((v + Number(!!map.gridEven)) & 1) * .5) * map.grid;
+      const down = v * step + map.grid / Math.sqrt(3);
+      const [x, y] = hexAxes(map, across, down);
+      return { x: map.offsetX + x, y: map.offsetY + y };
+    }
+    return { x: map.offsetX + (col + .5) * map.grid, y: map.offsetY + (row + .5) * map.grid };
+  }
+  const bounded = (value, min = 0) => Math.min(2000, Math.max(min, value));
+  function cellAt(map, x, y, snap = true) {
+    const dx = x - map.offsetX, dy = y - map.offsetY;
+    if (isHex(map)) {
+      const [u, v] = hexAxes(map, dx, dy);
+      const parity = Number(!!map.gridEven);
+      const r = (v - map.grid / Math.sqrt(3)) / (map.grid * Math.sqrt(3) / 2);
+      const q = u / map.grid - .5 - parity * .5 - r / 2;
+      const s = -q - r;
+      let a = Math.round(q), b = Math.round(r);
+      if (Math.abs(q - a) > Math.max(Math.abs(r - b), Math.abs(s - Math.round(s)))) a = -b - Math.round(s);
+      else if (Math.abs(r - b) > Math.abs(s - Math.round(s))) b = -a - Math.round(s);
+      const [col, row] = hexAxes(map, a + stagger(b, parity), b);
+      return { col: snap ? bounded(col) : col, row: snap ? bounded(row) : row };
+    }
+    if (map.gridType === 'free' && snap) {
+      return { col: bounded(Math.round((dx / map.grid - .5) * 10000) / 10000, -.5),
+        row: bounded(Math.round((dy / map.grid - .5) * 10000) / 10000, -.5) };
+    }
+    const col = Math.floor(dx / map.grid), row = Math.floor(dy / map.grid);
+    return { col: snap ? bounded(col) : col, row: snap ? bounded(row) : row };
+  }
+  function validCell(cell, map) {
+    return !!cell && [cell.col, cell.row].every(n => map?.gridType === 'free'
+      ? Number.isFinite(n) && n >= -.5 && n <= 2000 : Number.isInteger(n) && n >= 0 && n <= 2000);
+  }
+  function footprintsOverlap(a, b, map) {
     const as = Math.max(1, a.size ?? 1), bs = Math.max(1, b.size ?? 1);
+    if (isHex(map)) return (as === 1 && bs === 1) ? a.col === b.col && a.row === b.row : hexDistance(a, b, map) < (as + bs) / 2;
+    if (map?.gridType === 'free') return Math.hypot(a.col - b.col, a.row - b.row) < (as + bs) / 2 - epsilon;
     return a.col < b.col + bs && b.col < a.col + as && a.row < b.row + bs && b.row < a.row + as;
   }
   function tokenCenter(map, { col, row, size = 1 }) {
-    const shift = (Math.max(1, size) - 1) / 2;
+    const shift = isHex(map) || map.gridType === 'free' ? 0 : (Math.max(1, size) - 1) / 2;
     return cellCenter(map, col + shift, row + shift);
   }
-  function routeDistance(cells, alternating = false) {
+  function hexDistance(a, b, map) {
+    const [u, v] = hexAxes(map, a.col, a.row), [x, y] = hexAxes(map, b.col, b.row);
+    const parity = Number(!!map.gridEven);
+    const da = x - stagger(y, parity) - u + stagger(v, parity), db = y - v;
+    return Math.max(Math.abs(da), Math.abs(db), Math.abs(da + db));
+  }
+  function routeLegs(cells, alternating, map) {
+    if (isHex(map)) return cells.slice(1).map((cell, index) => 5 * hexDistance(cells[index], cell, map));
+    if (map?.gridType === 'free') return cells.slice(1).map((cell, index) =>
+      5 * Math.hypot(cell.col - cells[index].col, cell.row - cells[index].row));
     let straight = 0, diagonal = 0;
+    let previous = 0;
+    const legs = [];
     for (let i = 1; i < cells.length; i++) {
       const x = Math.abs(cells[i].col - cells[i - 1].col), y = Math.abs(cells[i].row - cells[i - 1].row);
       diagonal += Math.min(x, y);
       straight += Math.abs(x - y);
+      const total = 5 * (straight + diagonal + (alternating ? Math.floor(diagonal / 2) : 0));
+      legs.push(total - previous);
+      previous = total;
     }
-    return 5 * (straight + diagonal + (alternating ? Math.floor(diagonal / 2) : 0));
+    return legs;
+  }
+  const routeDistance = (cells, alternating = false, map) => routeLegs(cells, alternating, map).reduce((sum, leg) => sum + leg, 0);
+  function zoneSpan(from, to, zone) {
+    let start = 0, end = 1;
+    for (const [a, b, low, high] of [[from.x, to.x, zone.x, zone.x + zone.width], [from.y, to.y, zone.y, zone.y + zone.height]]) {
+      if (a === b) {
+        if (a < low || a >= high) return null;
+        continue;
+      }
+      const first = (low - a) / (b - a), last = (high - a) / (b - a);
+      start = Math.max(start, Math.min(first, last));
+      end = Math.min(end, Math.max(first, last));
+      if (end <= start) return null;
+    }
+    return { start, end };
+  }
+  function movementCost(map, cells, zones = [], size = 1) {
+    const legs = routeLegs(cells, map.diagonals === 'alternating', map);
+    const difficult = zones.filter(zone => zone.cost > 1);
+    if (!difficult.length) return legs.reduce((sum, length) => sum + length, 0);
+    const points = cells.map(cell => tokenCenter(map, { ...cell, size }));
+    return legs.reduce((sum, length, index) => {
+      if (!length) return sum;
+      const coverage = difficult.flatMap(zone => {
+        const span = zoneSpan(points[index], points[index + 1], zone);
+        return span ? [{ ...span, cost: zone.cost }] : [];
+      });
+      if (!coverage.length) return sum + length;
+      const cuts = [...new Set([0, 1, ...coverage.flatMap(span => [span.start, span.end])])].sort((a, b) => a - b);
+      let factor = 0;
+      for (let i = 1; i < cuts.length; i++) {
+        const center = (cuts[i - 1] + cuts[i]) / 2;
+        const cost = Math.max(1, ...coverage.filter(span => span.start <= center && span.end > center).map(span => span.cost));
+        factor += cost * (cuts[i] - cuts[i - 1]);
+      }
+      return sum + length * factor;
+    }, 0);
+  }
+  function hexCorners(map, center) {
+    const start = map.gridType === 'hex-flat' ? 0 : Math.PI / 6;
+    const radius = map.grid / Math.sqrt(3);
+    return Array.from({ length: 6 }, (_, index) => {
+      const angle = start + index * Math.PI / 3;
+      return { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) };
+    });
+  }
+  function gridTile(map, zoom = 1) {
+    const g = map.grid, step = g * Math.sqrt(3) / 2;
+    const [w, h] = hexAxes(map, g, step * 2);
+    const offsets = { ...map, offsetX: 0, offsetY: 0 };
+    let lines = '';
+    for (let row = -2; row <= 3; row++) for (let col = -2; col <= 3; col++) {
+      const points = hexCorners(map, cellCenter(offsets, col, row));
+      lines += points.map(({ x, y }, i) => (i ? 'L' : 'M') + x.toFixed(3) + ',' + y.toFixed(3)).join('') + 'Z';
+    }
+    const color = /^#[a-f0-9]{6}$/i.test(map.color) ? map.color : '#d8e6e0';
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h +
+      '"><path d="' + lines + '" fill="none" stroke="' + color + '" stroke-width="' + (1 / Math.max(zoom, .1)) + '"/></svg>';
+    return { image: 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")', size: w * zoom + 'px ' + h * zoom + 'px' };
+  }
+  function applyGrid(world, map, zoom, preview = false) {
+    for (const [name, value] of Object.entries({ size: map.grid * zoom + 'px', x: map.offsetX * zoom + 'px',
+      y: map.offsetY * zoom + 'px', color: map.color, opacity: preview ? Math.max(.4, map.opacity) : map.visible ? map.opacity : 0 })) {
+      world.style.setProperty('--grid-' + name, value);
+    }
+    const layer = world.querySelector('.map-grid');
+    if (!layer) return;
+    const key = [map.gridType, map.gridEven, map.grid, map.color, zoom].join(':');
+    if (layer.dataset.gridKey === key) return;
+    layer.dataset.gridKey = key;
+    if (isHex(map)) {
+      const tile = gridTile(map, zoom);
+      layer.style.backgroundImage = tile.image;
+      layer.style.backgroundSize = tile.size;
+    } else {
+      layer.style.backgroundImage = map.gridType === 'free' ? 'none' : '';
+      layer.style.backgroundSize = '';
+    }
+  }
+  function cellsInBox(map, left, top, right, bottom, limit = 16000) {
+    const corners = [[left, top], [right, top], [left, bottom], [right, bottom]].map(([x, y]) => cellAt(map, x, y, false));
+    const col1 = Math.max(0, Math.min(...corners.map(cell => cell.col)) - 1);
+    const row1 = Math.max(0, Math.min(...corners.map(cell => cell.row)) - 1);
+    const col2 = Math.min(2000, Math.max(...corners.map(cell => cell.col)) + 1);
+    const row2 = Math.min(2000, Math.max(...corners.map(cell => cell.row)) + 1);
+    if ((row2 - row1 + 1) * (col2 - col1 + 1) > limit) return [];
+    const cells = [];
+    for (let row = row1; row <= row2; row++) for (let col = col1; col <= col2; col++) cells.push({ col, row });
+    return cells;
   }
   function routeBlocked(map, walls, cells, size = 1) {
     if (walls.length === 0) return false;
     const points = cells.map(cell => tokenCenter(map, { ...cell, size }));
-    if (size <= 1) return points.slice(1).some((point, i) => blocked(walls, points[i], point));
+    if (size <= 1) return points.slice(1).some((point, i) => {
+      const from = points[i];
+      return blocked(localWalls(walls, Math.min(from.x, point.x), Math.min(from.y, point.y),
+        Math.max(from.x, point.x), Math.max(from.y, point.y)), from, point);
+    });
     const half = map.grid * size / 2 - 0.01;
     return points.slice(1).some((to, i) => {
       const from = points[i];
-      return walls.some(({ a, b }) => {
+      return localWalls(walls, Math.min(from.x, to.x) - half, Math.min(from.y, to.y) - half,
+        Math.max(from.x, to.x) + half, Math.max(from.y, to.y) + half).some(({ a, b }) => {
         // Separating axes for the wall segment and the square swept along this leg.
         const axes = [[1, 0], [0, 1], [from.y - to.y, to.x - from.x], [a.y - b.y, b.x - a.x]];
         return axes.every(([x, y]) => {
@@ -115,7 +295,7 @@ const MapGeometry = (() => {
         previous.b.x === wall.b.x && previous.b.y === wall.b.y;
     });
   function nearbySightWalls(origin, radius, walls, windowRange) {
-    return walls.filter(wall => {
+    return localWalls(walls, origin.x - radius, origin.y - radius, origin.x + radius, origin.y + radius).filter(wall => {
       const distance = distanceToSegment(origin, wall.a, wall.b);
       return distance <= radius && (wall.kind !== 'window' || distance > windowRange);
     });
@@ -140,6 +320,17 @@ const MapGeometry = (() => {
     const visible = new Set();
     for (const token of origins) {
       const range = token.range ?? 6;
+      if (isHex(map) || map.gridType === 'free') {
+        const origin = tokenCenter(map, token), radius = map.grid * range;
+        const nearby = nearbySightWalls(origin, radius, walls, map.grid);
+        for (const { col, row } of cellsInBox(map, origin.x - radius, origin.y - radius, origin.x + radius, origin.y + radius)) {
+          const center = cellCenter(map, col, row);
+          const key = col + ',' + row;
+          if (distance(origin, center) <= radius + epsilon && !visible.has(key) &&
+              (!nearby.length || !blocked(nearby, origin, center))) visible.add(key);
+        }
+        continue;
+      }
       const shift = (Math.max(1, token.size ?? 1) - 1) / 2;
       const x = token.col + shift, y = token.row + shift;
       const origin = tokenCenter(map, token);
@@ -156,7 +347,8 @@ const MapGeometry = (() => {
     }
     return visible;
   }
-  return { orientedSize, project, inverse, transform, cellCenter, validCell, routeDistance, routeBlocked,
-    blockingWalls, sameWalls, blocked, lightPolygon, distanceToSegment, visibleCells, footprintsOverlap, tokenCenter };
+  return { orientedSize, project, inverse, transform, cellCenter, cellAt, validCell, routeDistance, routeLegs, routeBlocked,
+    blockingWalls, sameWalls, blocked, lightPolygon, distanceToSegment, visibleCells, footprintsOverlap, tokenCenter,
+    gridTypes, isHex, gridTile, hexCorners, gridGeometry, cellsInBox, applyGrid, movementCost, zoneSpan };
 })();
 if (typeof module !== 'undefined') module.exports = MapGeometry;

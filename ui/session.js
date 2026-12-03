@@ -1,10 +1,15 @@
-function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDialog, closeDialog, askText, showNote }) {
+function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDialog, closeDialog, askText, showNote,
+  present, imageURL, assetURL, previewMap }) {
   const get = id => document.getElementById(id);
   const campaignDialog = get('campaign-dialog'), scenesDialog = get('session-scenes');
   const campaignSelect = get('campaign-select'), campaignStatus = get('campaign-status');
   const scenes = get('session-scene-list'), sceneEditor = get('session-scene-edit'), form = get('session-scene-form');
   const preparationScene = get('preparation-scene'), preparationOpen = get('preparation-open-scene');
-  let editingScene;
+  const readyKeys = ['map', 'battle', 'music', 'notes'];
+  const queue = get('scene-show-queue'), addSource = get('scene-show-source');
+  const showMenu = get('scene-presentation'), showButton = get('open-scene-presentation');
+  const nextImage = get('next-show-image'), nextButton = get('present-next-scene-image');
+  let editingScene, draftQueue = [], showItems, activeShow, aheadImage, presenting = false;
   const sound = get('scene-sound-options');
   const preset = form.elements.soundEnabled;
   const ambient = SoundLibrary.pads.filter(([, , loop]) => loop);
@@ -32,10 +37,10 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     const buttons = [...campaignDialog.querySelectorAll('button:not([data-close-dialog]), select')];
     buttons.forEach(button => { button.disabled = true; });
     campaignStatus.hidden = false;
-    campaignStatus.textContent = action === 'export' ? 'Подготовка архива…' : action === 'import' ? 'Импорт кампании…' : 'Сохранение…';
+    campaignStatus.textContent = action.startsWith('export') ? 'Подготовка архива…' : action.startsWith('import') ? 'Импорт…' : 'Сохранение…';
     try {
       const response = await campaign({ action, ...extra });
-      campaignStatus.textContent = response?.error ?? (response?.ok ? (action === 'export' ? 'Архив сохранён' : 'Готово') : '');
+      campaignStatus.textContent = response?.error ?? (response?.ok ? (action.startsWith('export') ? 'Архив сохранён' : 'Готово') : '');
     } catch (error) {
       campaignStatus.textContent = error.message;
     } finally {
@@ -55,6 +60,129 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     }, 'Сохранить', action === 'rename' ? profiles.find(profile => profile.id === active)?.name : '');
   };
   for (const action of ['export', 'import']) get('campaign-' + action).onclick = () => changeCampaign(action);
+  get('campaign-import-bundle').onclick = () => changeCampaign('import-bundle');
+  const bundleKind = get('bundle-kind'), bundleItems = get('bundle-items'), bundleButton = get('save-bundle');
+  bundleItems.onchange = () => { bundleButton.disabled = !bundleItems.querySelector(':checked'); };
+  function renderBundleItems() {
+    const state = getState();
+    const items = { scene: state.scenes, map: state.mapChoices, npc: state.library }[bundleKind.value];
+    bundleItems.replaceChildren(...items.map(item => {
+      const label = document.createElement('label'), check = document.createElement('input');
+      check.type = 'checkbox';
+      check.value = item.id;
+      check.name = 'item';
+      label.append(check, item.title ?? item.name);
+      return label;
+    }));
+    if (!items.length) bundleItems.textContent = 'Здесь пока нет материалов.';
+    bundleItems.onchange();
+  }
+  bundleKind.onchange = renderBundleItems;
+  get('campaign-export-bundle').onclick = () => {
+    renderBundleItems();
+    closeDialog(campaignDialog);
+    openDialog('bundle-dialog');
+  };
+  get('bundle-form').onsubmit = async event => {
+    event.preventDefault();
+    const ids = new FormData(event.currentTarget).getAll('item');
+    if (!ids.length) return;
+    closeDialog(get('bundle-dialog'));
+    openDialog(campaignDialog.id);
+    await changeCampaign('export-bundle', { kind: bundleKind.value, ids });
+  };
+
+  function showChoices(state) {
+    const choices = [
+      { title: 'Карта', items: [{ source: 'map', id: null, title: 'Вернуть карту' }] },
+      { title: 'Галерея', items: state.gallery.map(item => ({ ...item, source: 'gallery' })) },
+      { title: 'Портреты текущего боя', items: state.combatants.filter(item => item.image)
+        .map(item => ({ ...item, source: 'portrait', title: item.name })) },
+      ...Locations.groups.map(group => ({ title: group.title, items: group.scenes.map(item => ({ ...item, source: 'location' })) })),
+    ];
+    showItems = new Map(choices.flatMap(group => group.items.map(item => [showKey(item), item])));
+    return choices;
+  }
+  const showKey = item => item.source + ':' + (item.id ?? '');
+  const showTitle = item => showItems.get(showKey(item))?.title ?? (item.source === 'portrait' ? 'Портрет из другого боя' : 'Изображение недоступно');
+  function renderQueue(keep) {
+    queue.replaceChildren(...draftQueue.map((entry, index) => {
+      const row = document.createElement('li'), title = document.createElement('strong');
+      const caption = document.createElement('input'), buttons = document.createElement('div');
+      title.textContent = showTitle(entry);
+      caption.disabled = entry.source === 'map';
+      caption.maxLength = 100;
+      caption.placeholder = 'Подпись для игроков';
+      caption.setAttribute('aria-label', 'Подпись к «' + title.textContent + '»');
+      caption.value = entry.caption ?? '';
+      caption.oninput = () => { entry.caption = caption.value; };
+      for (const [label, icon, change] of [['Выше', 'turn', -1], ['Ниже', 'turn', 1], ['Убрать', 'trash', 0]]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.pixelIcon = icon;
+        if (change) button.dataset.orderDelta = String(change);
+        button.title = button.ariaLabel = label;
+        button.disabled = Boolean(change && !draftQueue[index + change]);
+        button.onclick = () => {
+          if (change) [draftQueue[index + change], draftQueue[index]] = [draftQueue[index], draftQueue[index + change]];
+          else draftQueue.splice(index, 1);
+          renderQueue(change ? index + change : Math.min(index, draftQueue.length - 1));
+        };
+        buttons.append(button);
+      }
+      row.append(title, caption, buttons);
+      return row;
+    }));
+    get('scene-show-add').disabled = draftQueue.length >= 30;
+    if (keep >= 0) queue.children[keep]?.querySelector('button:not(:disabled)')?.focus();
+  }
+  get('scene-show-add').onclick = () => {
+    const item = showItems.get(addSource.value);
+    if (item && draftQueue.length < 30) {
+      draftQueue.push({ source: item.source, id: item.id, caption: '' });
+      renderQueue();
+    }
+  };
+  function selectedShow() {
+    return activeShow && activeShow.campaign === getCampaigns().active && getState().scenes.find(entry => entry.id === activeShow.id);
+  }
+  function renderPresentationQueue() {
+    const entry = selectedShow();
+    showButton.hidden = !entry?.showQueue?.length;
+    if (showButton.hidden) {
+      if (showMenu.matches(':popover-open')) showMenu.hidePopover();
+      nextImage.removeAttribute('src');
+      aheadImage = null;
+      return;
+    }
+    showChoices(getState());
+    const next = entry.showQueue[activeShow.step];
+    get('active-show-title').textContent = entry.title;
+    get('active-show-step').textContent = activeShow.step + ' / ' + entry.showQueue.length;
+    get('next-show-name').textContent = next ? showTitle(next) : 'Все материалы показаны';
+    const image = next && showItems.get(showKey(next));
+    const url = image?.image ? imageURL(image, true) : '';
+    nextImage.hidden = !url;
+    if (url && nextImage.getAttribute('src') !== url) nextImage.src = url;
+    if (!url) nextImage.removeAttribute('src');
+    const full = url ? imageURL(image) : null;
+    if (full && aheadImage?.src !== full) {
+      aheadImage = new Image();
+      aheadImage.decoding = 'async';
+      aheadImage.src = full;
+    } else if (!full) aheadImage = null;
+    nextButton.disabled = presenting || !next;
+  }
+  nextButton.onclick = async () => {
+    const current = activeShow, entry = selectedShow()?.showQueue[current.step];
+    if (!entry || presenting) return;
+    presenting = true;
+    nextButton.disabled = true;
+    try { if (await present(entry) && activeShow === current) current.step++; }
+    finally { presenting = false; renderPresentationQueue(); }
+  };
+  get('restart-scene-show').onclick = () => { if (activeShow) activeShow.step = 0; renderPresentationQueue(); };
+  get('return-scene-map').onclick = () => present({ source: 'map' });
 
   function editScene(entry) {
     const state = getState();
@@ -78,6 +206,15 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     form.elements.musicLoop.checked = entry?.sound?.loop ?? state.music.loop;
     for (const input of sound.querySelectorAll('[name=ambient]')) input.checked = entry?.sound?.loops.includes(input.value) ?? false;
     for (const slider of sound.querySelectorAll('input[type=range]')) slider.oninput();
+    for (const key of readyKeys) form.elements['ready-' + key].checked = entry?.ready?.[key] === true;
+    addSource.replaceChildren(...showChoices(state).filter(group => group.items.length).map(group => {
+      const options = document.createElement('optgroup');
+      options.label = group.title;
+      options.append(...group.items.map(item => new Option(item.title, showKey(item))));
+      return options;
+    }));
+    draftQueue = (entry?.showQueue ?? []).map(item => ({ ...item }));
+    renderQueue();
     get('delete-session-scene').hidden = !entry;
     closeDialog(scenesDialog);
     openDialog(sceneEditor.id);
@@ -90,7 +227,13 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
       const title = document.createElement('button'), edit = document.createElement('button');
       title.type = edit.type = 'button';
       title.textContent = entry.title;
-      title.title = 'Открыть сцену';
+      const ready = readyKeys.filter(key => entry.ready?.[key]).length;
+      title.title = ready ? 'Подготовлено ' + ready + ' из ' + readyKeys.length : 'Открыть сцену';
+      if (ready) {
+        const badge = document.createElement('small');
+        badge.textContent = ready + '/' + readyKeys.length;
+        title.append(badge);
+      }
       title.onclick = () => openScene(entry);
       edit.dataset.pixelIcon = 'pen';
       edit.setAttribute('aria-label', 'Изменить сцену ' + entry.title);
@@ -101,8 +244,31 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
   }
   async function openScene(entry) {
     if (!entry || !(await dispatch('scene:open', { id: entry.id }))?.ok) return;
+    sceneOpened(entry);
+  }
+  function sceneOpened(entry) {
+    if (!entry) return;
     if (scenesDialog.open) closeDialog(scenesDialog);
+    activeShow = { id: entry.id, campaign: getCampaigns().active, step: 0 };
+    renderPresentationQueue();
     if (entry.noteId) showNote(entry.noteId);
+  }
+  let preparationPreview;
+  async function warmSelectedMap() {
+    const mapId = getState().scenes.find(entry => entry.id === preparationScene.value)?.mapId;
+    if (!mapId || mapId === getState().activeMapId) return;
+    const campaignId = getCampaigns().active;
+    const key = campaignId + ':' + mapId;
+    if (preparationPreview?.key === key) return;
+    const current = preparationPreview = { key };
+    try {
+      const data = await previewMap({ mapId, expectedCampaignId: campaignId });
+      if (preparationPreview !== current || getCampaigns().active !== campaignId || !data?.image) return;
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = assetURL(data.image, true);
+      current.image = image;
+    } catch { preparationPreview = null; }
   }
   function renderPreparationScenes() {
     const selected = preparationScene.value, entries = getState().scenes;
@@ -114,7 +280,7 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
   }
   get('open-session-scenes').onclick = () => { renderScenes(); openDialog(scenesDialog.id); };
   get('preparation-manage-scenes').onclick = get('open-session-scenes').onclick;
-  preparationScene.onchange = () => { preparationOpen.disabled = !preparationScene.value; };
+  preparationScene.onchange = () => { preparationOpen.disabled = !preparationScene.value; warmSelectedMap(); };
   preparationOpen.onclick = () => openScene(getState().scenes.find(entry => entry.id === preparationScene.value));
   get('new-session-scene').onclick = () => editScene();
   form.onsubmit = async event => {
@@ -123,7 +289,8 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     const sound = preset.checked ? { loops: data.getAll('ambient'), ambientVolume: Number(data.get('ambientVolume')) / 100,
       musicVolume: Number(data.get('musicVolume')) / 100, loop: data.has('musicLoop') } : null;
     const { title, mapId, battleId, trackId, noteId } = Object.fromEntries(data);
-    if (!(await dispatch('scene:save', { title, mapId, battleId, trackId, noteId, sound, id: editingScene }))?.ok) return;
+    const ready = Object.fromEntries(readyKeys.map(key => [key, data.has('ready-' + key)]));
+    if (!(await dispatch('scene:save', { title, mapId, battleId, trackId, noteId, sound, ready, showQueue: draftQueue, id: editingScene }))?.ok) return;
     closeDialog(sceneEditor);
     renderScenes();
     openDialog(scenesDialog.id);
@@ -134,9 +301,10 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     renderScenes();
     openDialog(scenesDialog.id);
   };
-  return { openScene, render() {
+  return { openScene, sceneOpened, render() {
     if (campaignDialog.open) renderCampaigns();
     if (scenesDialog.open) renderScenes();
     if (!get('preparation-scenes').hidden) renderPreparationScenes();
+    renderPresentationQueue();
   } };
 }

@@ -1,6 +1,6 @@
 function createCampaignSetup({ getState, dispatch, context, openDialog, closeDialog }) {
   const get = id => document.getElementById(id);
-  const sitesForm = get('site-settings-form'), rulesForm = get('rules-settings-form');
+  const sitesForm = get('site-settings-form');
   const list = get('configured-sites'), add = get('add-configured-site');
   let editingContext;
   const refreshRows = () => {
@@ -75,29 +75,5 @@ function createCampaignSetup({ getState, dispatch, context, openDialog, closeDia
     if ((await dispatch('workspace:sites', { sites, showRules: showRules.checked, showSheets: showSheets.checked }, editingContext))?.ok) {
       closeDialog(get('site-settings-dialog'));
     }
-  };
-  const rulesFields = get('custom-rules-fields');
-  const refreshRules = () => { rulesFields.hidden = rulesFields.disabled = rulesForm.elements.custom.value !== 'custom'; };
-  rulesForm.elements.custom.onchange = refreshRules;
-  get('open-rules-settings').onclick = () => {
-    const { rules: active, rulesSaved } = getState(), fields = rulesForm.elements;
-    const rules = rulesSaved ?? active;
-    fields.custom.value = active.custom ? 'custom' : 'dnd';
-    fields.title.value = rules.custom ? rules.name : '';
-    fields.unit.value = rules.custom ? rules.unit : '';
-    fields.cell.value = rules.custom ? rules.cell : '1';
-    fields.health.value = rules.custom ? rules.health : '';
-    fields.resource.value = rules.resource;
-    fields.conditions.value = rules.conditions.map(entry => entry.name).join('\n');
-    refreshRules();
-    open('rules-settings-dialog');
-  };
-  rulesForm.onsubmit = async event => {
-    event.preventDefault();
-    const data = new FormData(rulesForm);
-    const payload = { custom: data.get('custom') === 'custom', name: data.get('title'), unit: data.get('unit'),
-      cell: data.get('cell'), health: data.get('health'), resource: data.get('resource'),
-      conditions: String(data.get('conditions') ?? '').split(/\r?\n/) };
-    if ((await dispatch('workspace:rules', payload, editingContext))?.ok) closeDialog(get('rules-settings-dialog'));
   };
 }

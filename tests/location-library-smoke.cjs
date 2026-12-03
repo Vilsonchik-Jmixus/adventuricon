@@ -30,10 +30,10 @@ async function main() {
     await expect(master.locator('#gallery-imported')).toBeHidden();
     const category = master.locator('#location-category');
     const tiles = master.locator('#location-list [data-location-id]');
-    await expect(category.locator('option')).toHaveCount(5);
+    await expect(category.locator('option')).toHaveCount(11);
     for (const group of Locations.groups) {
       await category.selectOption(group.id);
-      await expect(tiles).toHaveCount(group.id === 'fantasy' ? 12 : 10);
+      await expect(tiles).toHaveCount(group.scenes.length);
       const failures = await master.evaluate(async group => {
         const sources = [...new Set(group.scenes.flatMap(({ image, thumbnail }) => [image, thumbnail]))];
         const decoded = await Promise.all(sources.map(async src => {
@@ -101,7 +101,7 @@ async function main() {
     await expect(master.locator('#welcome-illustration')).toHaveValue('city-metro');
     await expect(master.locator('[data-screen-option="motion"]')).toBeChecked();
   } finally { await app.close(); }
-  console.log('PASS: 52 offline locations, category thumbnails, full-size preview, player display and persistent welcome choice.');
+  console.log('PASS: 102 offline locations, category thumbnails, full-size preview, player display and persistent welcome choice.');
   if (process.env.DM_SCREEN_CAPTURE) console.log(directory);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

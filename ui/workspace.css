@@ -54,7 +54,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .combat-content { padding: 8px; }
 .combat-toolbar { gap: 5px; flex-wrap: wrap; }
 .combat-toolbar #round { font-size: 12px; font-weight: 650; color: var(--text); white-space: nowrap; }
-.combat-toolbar #next-turn { margin-inline-start: auto; }
 .combat-search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 43%); gap: 6px; }
 .combat-search :is(input, select) { width: 100%; min-height: 29px; padding: 4px 6px; font-size: 12px; }
 .combat-card { padding: 8px; background: var(--raised); }
@@ -174,7 +173,7 @@ html[data-reduced-motion] *, html[data-reduced-motion] *::before, html[data-redu
   #screen-tip { max-width: 25vw; margin-inline: 4px auto; }
   .map .slot-bar { flex-wrap: wrap; }
   .map .slot-bar select { flex-basis: 38%; }
-  :is(.combat-toolbar, .map .slot-bar) .control-label { display: none; }
+  #undo-hp .control-label, .map .slot-bar .control-label { display: none; }
   .compact-label { display: inline; }
   .panel-tools button { min-width: 22px; }
 }

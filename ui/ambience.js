@@ -14,14 +14,18 @@ const ambience = (() => {
     dispatchEvent(new Event('welcome-illustration-changed'));
     return true;
   }
-  function applyMotion(preferences) {
-    document.documentElement.toggleAttribute('data-reduced-motion', preferences?.motion === true);
+  function applyAppearance(preferences) {
+    const root = document.documentElement;
+    root.toggleAttribute('data-reduced-motion', preferences?.motion === true);
+    root.toggleAttribute('data-high-contrast', preferences?.contrast === true);
+    root.dataset.density = ['compact', 'spacious'].includes(preferences?.density) ? preferences.density : 'normal';
+    root.dataset.textSize = ['large', 'largest'].includes(preferences?.textSize) ? preferences.textSize : 'normal';
   }
   const motionReduced = () => reducedMotion.matches || document.documentElement.hasAttribute('data-reduced-motion');
-  applyMotion(readAppearance());
+  applyAppearance(readAppearance());
   addEventListener('storage', event => {
     if (event.key !== storageKey) return;
-    applyMotion(readAppearance());
+    applyAppearance(readAppearance());
     dispatchEvent(new Event('welcome-illustration-changed'));
   });
   const tips = [
@@ -32,6 +36,7 @@ const ambience = (() => {
     'Нажми на портрет бойца, чтобы показать его игрокам.',
     'В карточке бойца введи «−7» для урона или «+5» для лечения.',
     'Ctrl + колёсико меняет масштаб карты мастера.',
+    'Метка на карте открывает нужную карточку на сюжетной доске.',
     'F во время перетаскивания жетона ставит точку маршрута, Alt + F убирает её.',
   ];
   let previousCombat;
@@ -80,7 +85,11 @@ const ambience = (() => {
     const options = settings.querySelectorAll('[data-screen-option]');
     const saved = readAppearance();
     const preferences = { welcome: saved?.welcome !== false, sound: saved?.sound !== false,
-      tips: saved?.tips !== false, motion: saved?.motion === true };
+      tips: saved?.tips !== false, motion: saved?.motion === true, contrast: saved?.contrast === true,
+      density: saved?.density ?? 'normal', textSize: saved?.textSize ?? 'normal' };
+    const density = get('interface-density'), textSize = get('interface-text');
+    density.onchange = () => setPreference('density', density.value);
+    textSize.onchange = () => setPreference('textSize', textSize.value);
     illustration.replaceChildren(...Locations.groups.map(group => {
       const optionGroup = document.createElement('optgroup');
       optionGroup.label = group.title;
@@ -130,7 +139,9 @@ const ambience = (() => {
     }
 
     function renderPreferences() {
-      applyMotion(preferences);
+      applyAppearance(preferences);
+      density.value = document.documentElement.dataset.density;
+      textSize.value = document.documentElement.dataset.textSize;
       options.forEach(input => { input.checked = preferences[input.dataset.screenOption]; });
       soundButton.setAttribute('aria-pressed', String(preferences.sound));
       get('welcome-sound-label').textContent = preferences.sound ? 'Звук вкл.' : 'Звук выкл.';
@@ -177,6 +188,7 @@ const ambience = (() => {
     renderPreferences();
     renderIllustration();
     if (showAtStart && preferences.welcome) showWelcome();
+    return () => { if (preferences.welcome) showWelcome(); };
   }
 
   return { combat, fadeImage, start, motionReduced, welcomeIllustration, setWelcomeIllustration };

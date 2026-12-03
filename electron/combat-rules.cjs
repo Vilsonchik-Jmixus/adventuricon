@@ -29,18 +29,19 @@ const mayShareHp = actor => roleOf(actor.role) !== 'enemy';
 const revealsFog = actor => mayShareHp(actor) && actor.hp > 0;
 function effectsFor(actor, profile) {
   const active = new Set(actor.conditions ?? []);
-  if (!profile?.custom && actor.hp === 0) active.add('unconscious');
-  if (!profile?.custom && actor.exhaustion > 0) active.add('exhaustion');
-  return (profile?.custom ? profile.conditions : CONDITIONS).filter(({ id }) => active.has(id)).map(({ id, name, badge }) => ({
+  const dnd = profile?.dnd ?? !profile?.custom;
+  if (dnd && actor.hp === 0) active.add('unconscious');
+  if (dnd && actor.exhaustion > 0) active.add('exhaustion');
+  return (dnd ? CONDITIONS : profile.conditions).filter(({ id }) => active.has(id)).map(({ id, name, badge }) => ({
     id, name: id === 'exhaustion' ? `${name} · ${actor.exhaustion}` : name,
     badge: id === 'exhaustion' ? `${badge} ${actor.exhaustion}` : badge,
     ...(actor.durations?.[id] > 0 ? { rounds: actor.durations[id] } : {})
   }));
 }
 function playerMapActors(actors, shareHealth) {
-  return actors.map(({ id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, visionFeet, initiative }) => ({
+  return actors.map(({ id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, visionFeet, initiative, sharedFields }) => ({
     id, name, image, role, effects, tokenSize, tokenFrame, visionFeet, initiative,
-    ...(shareHealth && mayShareHp({ role }) ? { hp, maxHp } : {})
+    ...(shareHealth && mayShareHp({ role }) ? { hp, maxHp, sharedFields } : {})
   }));
 }
 module.exports = { ROLES, CONDITIONS, MANUAL_IDS, roleOf, effectsFor, playerMapActors, revealsFog };

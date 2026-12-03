@@ -19,6 +19,8 @@
   <link rel="stylesheet" href="map-tools.css">
   <link rel="stylesheet" href="interface.css">
   <link rel="stylesheet" href="locations.css">
+  <link rel="stylesheet" href="systems.css">
+  <link rel="stylesheet" href="interface-10.css">
 </head>
 <body>
   <header class="appbar">
@@ -44,6 +46,7 @@
       <button id="open-session-scenes" type="button" data-pixel-icon="scene">Сцены</button>
       <span id="display-label" hidden></span>
       <button id="return-map" class="small-button" hidden data-pixel-icon="map">Карта игрокам</button>
+      <button id="open-scene-presentation" class="small-button" type="button" popovertarget="scene-presentation" data-pixel-icon="image" hidden>Показ сцены</button>
       <div class="release-actions" role="group" aria-label="Выпуски приложения">
         <button id="open-release-log" type="button" data-pixel-icon="release-log" aria-haspopup="dialog" aria-controls="release-log-dialog">Что нового</button>
         <button id="updates" type="button" data-pixel-icon="repeat"><span id="update-action-label">Обновления</span></button>
@@ -65,7 +68,10 @@
         <div class="combat-toolbar">
           <div class="combat-flow">
             <span id="round" aria-live="polite">Раунд 1</span>
-            <button id="next-turn" class="small-button primary-button" aria-label="Начать бой" title="Начать бой" data-pixel-icon="play"><span class="control-label">Начать бой</span><span class="compact-label" aria-hidden="true">Начать</span></button>
+            <div class="combat-turn-actions" role="group" aria-label="Управление ходами">
+              <button id="next-turn" type="button" class="small-button primary-button" aria-label="Начать бой" title="Начать бой" data-pixel-icon="play"><span class="control-label">Начать бой</span><span class="compact-label" aria-hidden="true">Начать</span></button>
+              <button id="end-combat" type="button" class="small-button" aria-label="Завершить бой" title="Завершить бой" aria-haspopup="dialog" aria-controls="end-combat-dialog" data-pixel-icon="stop" hidden><span class="control-label">Завершить бой</span><span class="compact-label" aria-hidden="true">Конец</span></button>
+            </div>
           </div>
           <div class="combat-utilities" role="group" aria-label="Действия боя">
             <button id="open-round-events" type="button" class="icon-button" data-pixel-icon="clock" aria-label="События боя" title="События боя">События</button>
@@ -79,7 +85,6 @@
           <button id="turn-actor" type="button" class="quiet" data-pixel-icon="clock" title="Перейти к участнику, чей сейчас ход"></button>
           <span id="turn-hp" data-pixel-icon="heart" aria-label="ХП текущего участника"></span>
           <span id="turn-conditions" aria-label="Состояния текущего участника" hidden></span>
-          <button id="end-combat" type="button" data-pixel-icon="stop" aria-label="Завершить бой" title="Завершить бой"><span class="control-label">Завершить бой</span><span class="compact-label" aria-hidden="true">Конец</span></button>
           <div class="quick-hp" role="group" aria-label="Быстрое изменение ХП">
             <button type="button" data-quick-hp="-5" title="Нанести 5 урона" aria-label="Нанести 5 урона">−5</button>
             <button type="button" data-quick-hp="-1" title="Нанести 1 урон" aria-label="Нанести 1 урон">−1</button>
@@ -91,6 +96,7 @@
         <div class="combat-actions">
           <button id="add-combatant" class="add-button" data-pixel-icon="plus" aria-label="Добавить участника"><span class="control-label">Добавить участника</span><span class="compact-label" aria-hidden="true">Добавить</span></button>
           <button id="open-library" class="quiet" data-pixel-icon="folder">Заготовки</button>
+          <button id="open-system-check" type="button" data-pixel-icon="dice">Проверка</button>
           <button id="import-lss" class="quiet" title="Выбрать JSON-экспорт Long Story Short" aria-label="Выбрать JSON-экспорт Long Story Short" data-pixel-icon="download"><span class="lss-label">LSS</span></button>
           <button id="paste-lss" type="button" class="quiet" title="Вставить JSON Long Story Short из буфера" aria-label="Вставить JSON из буфера" data-pixel-icon="clipboard"></button>
         </div>
@@ -104,6 +110,7 @@
         <div class="reference-tabs">
           <button type="button" data-reference-tab="info" aria-pressed="true" data-pixel-icon="book">dnd.su</button>
           <button type="button" data-reference-tab="web" aria-pressed="false" data-pixel-icon="web">Веб</button>
+          <button type="button" id="open-random-tables" aria-pressed="false" aria-label="Случайные таблицы" title="Случайные таблицы" data-pixel-icon="table"><span>Случайные таблицы</span><span class="reference-tab-short" aria-hidden="true">Таблицы</span></button>
           <button id="new-reference-tab" type="button" data-pixel-icon="plus" aria-label="Открыть новую вкладку"></button>
           <div class="page-zoom" role="group" aria-label="Масштаб страницы">
             <button type="button" data-reference-nav="zoom-out" aria-label="Уменьшить масштаб">−</button>
@@ -116,6 +123,33 @@
         </div>
         <div id="reference-extra-tabs" aria-label="Открытые вкладки" hidden></div>
         <div id="reference-links" aria-label="Разделы справочника"></div>
+        <section id="random-tables" class="random-tables" aria-label="Случайные таблицы" hidden>
+          <div class="table-toolbar">
+            <label>Подборка<select id="table-pack"><option value="profile">Для этой системы</option><option value="all">Все таблицы</option></select></label>
+            <label>Поиск<input id="table-search" type="search" placeholder="Например, лавка"></label>
+            <button type="button" id="table-new" data-pixel-icon="plus">Своя таблица</button>
+          </div>
+          <div id="table-options" class="table-options"></div>
+          <article id="table-current" hidden>
+            <h2 id="table-title"></h2>
+            <div class="session-actions">
+              <label>Грани кубика<input id="table-die" type="number" min="8" max="100" step="1"></label>
+              <label class="checkbox-label"><input id="table-no-repeat" type="checkbox"> Без повторов</label>
+              <button type="button" id="table-roll" data-pixel-icon="dice">Бросить</button>
+              <button type="button" id="table-edit" data-pixel-icon="pen" hidden>Изменить</button>
+            </div>
+            <div id="table-result" class="table-result" hidden>
+              <output id="table-roll-value" aria-live="polite"></output><p id="table-result-text"></p>
+              <div class="session-actions">
+                <button type="button" id="table-note" data-pixel-icon="scroll">Карточка в заметки</button>
+                <button type="button" id="table-follow" data-pixel-icon="scene" hidden></button>
+              </div>
+            </div>
+            <details><summary>Посмотреть значения</summary><ol id="table-results"></ol>
+              <button type="button" id="table-source" data-pixel-icon="external">Источник примера</button>
+            </details>
+          </article>
+        </section>
         <form id="reference-form" class="reference-form">
           <button type="button" data-reference-nav="back" title="Назад" aria-label="Назад" data-pixel-icon="undo"></button>
           <button type="button" data-reference-nav="forward" title="Вперёд" aria-label="Вперёд" data-pixel-icon="turn"></button>
@@ -168,6 +202,8 @@
       <header class="panel-head"><div class="panel-title"><h1 data-pixel-icon="map">Карта</h1><span id="token-count" class="badge">0</span></div><div class="panel-tools"><button id="edit-terrain" type="button" title="Редактор карты" aria-label="Редактор карты" aria-pressed="false" data-pixel-icon="pen"></button><button id="toggle-fog" type="button" title="Туман войны · F на карте" aria-label="Туман войны" aria-pressed="false" data-pixel-icon="fog"></button><button id="map-settings" title="Настройка сетки" data-pixel-icon="grid" aria-label="Настройка сетки"></button><button id="player-settings" title="Настройки экрана игроков" hidden data-pixel-icon="screen" aria-label="Настройки экрана игроков"></button><button id="rotate-player-left" type="button" title="Повернуть экран игроков влево · Shift+←" aria-label="Повернуть экран игроков влево" hidden data-pixel-icon="rotate-left"></button><button id="rotate-player-right" type="button" title="Повернуть экран игроков вправо · Shift+→" aria-label="Повернуть экран игроков вправо" hidden data-pixel-icon="rotate-right"></button><button data-detach="map" title="Открыть экран игроков" data-pixel-icon="external" aria-label="Открыть экран игроков"></button><button data-expand="map" title="Развернуть панель" data-pixel-icon="expand" aria-label="Развернуть панель"></button></div></header>
       <div class="panel-content map-content"><div class="slot-bar">
     <select id="map-select" aria-label="Карта"></select>
+    <select id="map-floor" aria-label="Этаж локации" hidden></select>
+    <button id="map-add-floor" type="button" class="icon-button" data-pixel-icon="stairs" title="Добавить этаж локации" aria-label="Добавить этаж локации"></button>
     <button id="create-map" type="button" class="icon-button" title="Новая карта" aria-label="Новая карта" data-pixel-icon="plus"></button>
     <button id="manage-map" type="button" class="icon-button" title="Настройки и копирование" aria-label="Настройки и копирование: Карта" data-pixel-icon="gear"></button>
     <button id="fog-reset" type="button" class="icon-button" title="Скрыть исследованные области" aria-label="Сбросить туман войны" data-pixel-icon="fog"><span class="control-label">Туман</span></button>
@@ -200,18 +236,24 @@
           <button type="button" id="create-map-item" data-pixel-icon="bag">Предмет</button>
           <button type="button" id="create-map-portal" data-pixel-icon="door">Переход</button>
           <button type="button" id="edit-map-portal" hidden data-pixel-icon="pen">Изменить переход</button>
-          <button type="button" id="pin-map-note" data-pixel-icon="pin">Заметка</button>
+          <button type="button" id="pin-map-note" data-pixel-icon="pin">Метка заметки</button>
           <button type="button" id="edit-map-item" hidden data-pixel-icon="pen">Изменить предмет</button>
           <button type="button" id="terrain-door" hidden data-pixel-icon="door"></button>
           <button type="button" id="terrain-remove" hidden data-pixel-icon="trash">Удалить</button>
           <button type="button" id="close-terrain" class="small-button" data-pixel-icon="check">Готово</button>
         </div>
         <div class="map-view">
-        <div id="map-viewport" class="map-viewport" tabindex="0" aria-label="Карта: вставьте изображение из буфера"><div id="map-frame"><div id="map-world" class="map-world"><img id="map-image" draggable="false" alt="Карта приключения" src="assets/demo-map.svg"><div id="map-lights" aria-hidden="true"></div><div id="map-grid" class="map-grid"></div><svg id="map-drawings" preserveAspectRatio="none" aria-hidden="true"><g id="map-strokes"></g><path id="map-draft-stroke"></path></svg><canvas id="terrain-preview" aria-hidden="true" hidden></canvas><div id="map-doors"></div><div id="map-items"></div><div id="map-tokens" class="map-tokens"></div><canvas id="map-fog" aria-hidden="true" hidden></canvas><div id="map-note-pins"></div><div id="map-portals"></div></div></div>
+        <div id="map-viewport" class="map-viewport" tabindex="0" aria-label="Карта: вставьте изображение из буфера"><div id="map-frame"><div id="map-world" class="map-world"><img id="map-image" draggable="false" alt="Карта приключения" src="assets/demo-map.svg"><div id="map-art-tiles" aria-hidden="true"></div><div id="map-lights" aria-hidden="true"></div><div id="map-grid" class="map-grid"></div><svg id="map-drawings" preserveAspectRatio="none" aria-hidden="true"><g id="map-strokes"></g><path id="map-draft-stroke"></path></svg><canvas id="terrain-preview" aria-hidden="true" hidden></canvas><div id="map-doors"></div><div id="map-items"></div><div id="map-tokens" class="map-tokens"></div><canvas id="map-fog" aria-hidden="true" hidden></canvas><div id="map-note-pins"></div><div id="map-portals"></div></div></div>
           <div id="movement-ruler" hidden><svg aria-hidden="true"><polyline></polyline></svg><output></output></div>
         </div>
         <div class="map-gold-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <div id="player-art" hidden><img id="presented-image" alt=""></div>
+        <div id="player-art" hidden><img id="presented-image" alt=""><span id="player-scene-caption" hidden></span></div>
+        <aside id="token-tools-inline" class="token-tools-inline" hidden aria-label="Действия жетона">
+          <button type="button" data-token-quick="health" data-pixel-icon="heart" title="Изменить здоровье" aria-label="Изменить здоровье"></button>
+          <button type="button" data-token-quick="conditions" data-pixel-icon="spark" title="Состояния" aria-label="Состояния"></button>
+          <button type="button" data-token-quick="settings" data-pixel-icon="stairs" title="Высота и обзор" aria-label="Высота и обзор"></button>
+          <button type="button" data-token-quick="visibility" data-pixel-icon="eye" title="Видимость для игроков" aria-label="Видимость для игроков"></button>
+        </aside>
         </div><div id="placement-hint" role="status" hidden></div></div>
       <div id="map-condition-legend" class="condition-legend" aria-label="Обозначения состояний" hidden></div><div id="player-blackout" hidden></div><button class="resize-grip" title="Потяните для изменения размера"></button>
     </section>
@@ -222,7 +264,7 @@
         <button type="button" id="preparation-open-scene" data-pixel-icon="turn" disabled>Открыть</button>
         <button type="button" id="preparation-manage-scenes" data-pixel-icon="scene" title="Список и настройки сцен" aria-label="Список и настройки сцен"></button>
       </div>
-      <div id="sheet-content" class="panel-content site-content"><div class="browser-toolbar"><button data-remote="characters:back" title="Назад" data-pixel-icon="undo" aria-label="Назад"></button><button data-remote="characters:reload" title="Обновить" data-pixel-icon="repeat" aria-label="Обновить"></button><span>Long Story Short</span><div class="page-zoom" role="group" aria-label="Масштаб Long Story Short"><button type="button" data-remote="characters:zoom-out" aria-label="Уменьшить масштаб">−</button><button type="button" id="sheets-zoom" data-remote="characters:zoom-reset" aria-label="Сбросить масштаб Long Story Short до 100%">100%</button><button type="button" data-remote="characters:zoom-in" aria-label="Увеличить масштаб">+</button></div><button data-remote="characters:external" title="Открыть в браузере" data-pixel-icon="external" aria-label="Открыть в браузере"></button></div><div class="remote-surface" data-remote-surface="characters"><div class="site-empty"><h2>Листы персонажей</h2><button data-remote="characters:home" data-pixel-icon="external">Открыть Long Story Short</button></div></div></div>
+      <div id="sheet-content" class="panel-content site-content"><div class="browser-toolbar"><button data-remote="characters:back" title="Назад" data-pixel-icon="undo" aria-label="Назад"></button><button data-remote="characters:reload" title="Обновить" data-pixel-icon="repeat" aria-label="Обновить"></button><span id="sheet-site-title">Листы</span><div class="page-zoom" role="group" aria-label="Масштаб страницы"><button type="button" data-remote="characters:zoom-out" aria-label="Уменьшить масштаб">−</button><button type="button" id="sheets-zoom" data-remote="characters:zoom-reset" aria-label="Сбросить масштаб страницы">100%</button><button type="button" data-remote="characters:zoom-in" aria-label="Увеличить масштаб">+</button></div><button data-remote="characters:external" title="Открыть в браузере" data-pixel-icon="external" aria-label="Открыть в браузере"></button></div><div id="sheet-reference-links" hidden></div><div class="remote-surface" data-remote-surface="characters"><div class="site-empty"><h2>Листы персонажей</h2><button id="open-sheet-site" data-remote="characters:home" data-pixel-icon="external">Открыть сайт</button></div></div></div>
       <div id="gallery" class="panel-content gallery" hidden>
         <div class="gallery-bar">
           <div class="gallery-tabs" role="group" aria-label="Разделы галереи">
@@ -231,10 +273,15 @@
           </div>
           <div id="location-tools" hidden>
             <label class="location-category" for="location-category">Категория<select id="location-category"></select></label>
+            <div class="location-filters">
+              <input id="location-search" type="search" placeholder="Поиск по названию или жанру" aria-label="Поиск заготовок локаций">
+              <button type="button" id="location-favorites" data-pixel-icon="star" aria-pressed="false">Избранное</button>
+            </div>
             <strong id="location-title" aria-live="polite"></strong>
             <div class="location-actions">
               <button id="present-location" type="button" class="primary-button" data-pixel-icon="eye">Показать игрокам</button>
               <button id="welcome-location" type="button" data-pixel-icon="star" title="Установить как иллюстрацию приветствия">На заставку</button>
+              <button id="favorite-location" type="button" data-pixel-icon="star" aria-label="Добавить в избранное" title="Добавить в избранное" aria-pressed="false"></button>
             </div>
           </div>
         </div>
@@ -315,7 +362,7 @@
       <div id="story-image-preview" aria-label="Изображения заметки" hidden></div>
       <output id="story-image-status" role="status" hidden></output>
       <div id="story-links" aria-label="Связанные заметки" hidden></div>
-      <div class="scene-confirm"><button type="button" id="story-delete" class="quiet" hidden data-pixel-icon="trash">Удалить заметку</button><button type="submit" class="primary-button" data-pixel-icon="check">Сохранить</button></div>
+      <div class="scene-confirm"><button type="button" id="story-pin-map" hidden data-pixel-icon="pin">Метка на карте</button><button type="button" id="story-delete" class="quiet" hidden data-pixel-icon="trash">Удалить заметку</button><button type="submit" class="primary-button" data-pixel-icon="check">Сохранить</button></div>
     </form>
   </dialog>
   <dialog id="image-dialog" class="image-dialog">
@@ -340,6 +387,8 @@
         <label><span id="max-resource-label">Максимум ресурса</span><input name="maxResource" type="number" min="0" max="999999"></label>
       </div>
       <div class="form-row"><label>Сторона<select name="role" id="combatant-role"></select></label><label id="initiative-bonus-field">Бонус инициативы<input name="initiativeBonus" type="number" min="-50" max="50" value="0" required></label></div>
+      <label id="system-speed-label">Запас движения<input name="speed" type="number" min="0" max="99999" step="any"></label>
+      <details id="character-sheet"><summary data-pixel-icon="book">Лист системы</summary><div id="character-system-fields" class="form-grid"></div></details>
       <div class="movement-sound-picker">
         <label>Звук движения<select name="movementSound"></select></label>
         <button id="sound-preview-step" type="button" data-pixel-icon="play">Прослушать</button>
@@ -361,7 +410,7 @@
     <div class="player-options">
       <fieldset id="lan-link-settings">
         <legend>Экран по ссылке</legend>
-        <p class="dialog-hint">Игроки подключаются из той же Wi-Fi сети. Ссылка открывает показ карты в браузере.</p>
+        <p class="dialog-hint">Игроки подключаются из той же Wi-Fi сети. По ссылке видны карта и изображения, показанные из галереи.</p>
         <label>Адрес компьютера<select id="lan-address"></select></label>
         <div class="session-actions">
           <button type="button" id="lan-start" data-pixel-icon="play">Начать показ</button>
@@ -385,13 +434,16 @@
         <button type="button" data-close-dialog class="icon-button" data-pixel-icon="close" aria-label="Закрыть"></button>
       </div>
       <button id="adjust-grid-with-mouse" type="button" data-pixel-icon="grid" hidden>Сетка мышью</button>
+      <label>Форма сетки<select name="gridType"></select></label>
+      <label class="checkbox-label" id="grid-even-field" hidden><input name="gridEven" type="checkbox"> Сдвиг чётных рядов или колонок</label>
+      <div id="grid-preview" class="grid-preview" aria-hidden="true"><img alt="" decoding="async" hidden><div class="map-grid"></div><span class="grid-sample-token"></span></div>
       <label class="checkbox-label"><input name="visible" type="checkbox">Показывать сетку</label>
       <label>Размер клетки, пикс.<input name="grid" type="number" min="16" max="512"></label>
       <div class="form-row">
         <label>Сдвиг X<input name="offsetX" type="number" min="-512" max="512"></label>
         <label>Сдвиг Y<input name="offsetY" type="number" min="-512" max="512"></label>
       </div>
-      <label>Диагонали<select name="diagonals"><option value="equal">5 футов за клетку</option><option value="alternating">Чередовать 5 и 10 футов</option></select></label>
+      <label id="grid-diagonal-field">Диагонали<select name="diagonals"><option value="equal">Одна клетка</option><option value="alternating">Чередовать одну и две клетки</option></select></label>
       <label>Прозрачность<input name="opacity" type="range" min="0" max="1" step="0.05"></label>
       <label>Цвет линий<input name="color" type="color"></label>
       <button class="primary-button" type="submit" data-pixel-icon="check">Применить</button>
@@ -476,13 +528,36 @@
     </form>
   </dialog>
   <dialog id="map-template-dialog" aria-labelledby="map-template-title">
-    <div class="dialog-heading"><h2 id="map-template-title">Шаблон области</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
-    <div class="session-actions"><button id="map-template-remove" type="button" data-pixel-icon="trash">Удалить шаблон</button></div>
+    <form id="map-template-form">
+      <div class="dialog-heading"><h2 id="map-template-title">Шаблон области</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <div class="form-grid">
+        <label>Форма<select name="kind"><option value="line">Линия</option><option value="circle">Круг</option><option value="square">Квадрат</option><option value="cone">Конус</option></select></label>
+        <label><span id="template-distance-label">Размер</span><input name="distance" type="number" min=".001" step="any" required></label>
+        <label>X, пикс.<input name="x" type="number" min="0" max="512000" required></label>
+        <label>Y, пикс.<input name="y" type="number" min="0" max="512000" required></label>
+        <label>Поворот, °<input name="angle" type="number" step="any" min="-360" max="360" required></label>
+        <label>Цвет<input name="color" type="color"></label>
+      </div>
+      <div class="session-actions">
+        <button id="map-template-remove" type="button" data-pixel-icon="trash">Удалить шаблон</button>
+        <button type="submit" data-pixel-icon="check" class="primary-button">Сохранить</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="remove-token-dialog" aria-labelledby="remove-token-title">
     <div class="dialog-heading"><h2 id="remove-token-title">Убрать персонажа с карты?</h2></div>
     <p id="remove-token-name" class="dialog-hint"></p>
     <div class="scene-confirm"><button type="button" data-close-dialog autofocus data-pixel-icon="close">Отмена</button><button type="button" id="confirm-remove-token" class="primary-button" data-pixel-icon="trash">Убрать с карты</button></div>
+  </dialog>
+  <dialog id="end-combat-dialog" class="session-dialog confirmation-dialog" aria-labelledby="end-combat-title" aria-describedby="end-combat-hint">
+    <form id="end-combat-form">
+      <div class="dialog-heading"><h2 id="end-combat-title" data-pixel-icon="swords">Завершить бой?</h2></div>
+      <p id="end-combat-hint">Участники и их ХП сохранятся.</p>
+      <div class="scene-confirm">
+        <button type="button" data-close-dialog autofocus data-pixel-icon="close">Отмена</button>
+        <button type="submit" class="primary-button" data-pixel-icon="stop">Завершить бой</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="welcome-dialog" aria-labelledby="welcome-title">
     <div class="welcome-art" aria-hidden="true">
@@ -519,6 +594,8 @@
         <fieldset class="settings-section screen-theme-picker">
           <legend data-pixel-icon="image">Цветовая тема</legend>
           <div id="screen-themes"></div>
+          <label>Плотность интерфейса<select id="interface-density"><option value="normal">Обычная</option><option value="compact">Компактная</option><option value="spacious">Просторная</option></select></label>
+          <label>Размер текста<select id="interface-text"><option value="normal">Обычный</option><option value="large">Крупный</option><option value="largest">Очень крупный</option></select></label>
         </fieldset>
         <fieldset class="settings-section">
           <legend data-pixel-icon="lantern">Приветствие и подсказки</legend>
@@ -527,6 +604,7 @@
             <label><input type="checkbox" data-screen-option="sound"> Джингл приветствия</label>
             <label><input type="checkbox" data-screen-option="tips"> Советы в шапке</label>
             <label><input type="checkbox" data-screen-option="motion"> Уменьшить анимацию</label>
+            <label><input type="checkbox" data-screen-option="contrast"> Высокий контраст интерфейса</label>
           </div>
           <label>Иллюстрация на заставке
             <select id="welcome-illustration"></select>
@@ -565,12 +643,23 @@
       <button type="submit" class="primary-button">Сохранить</button>
     </form>
   </dialog>
-  <dialog id="rules-settings-dialog" class="session-dialog">
+  <dialog id="rules-settings-dialog" class="session-dialog system-dialog">
     <form id="rules-settings-form">
-      <div class="dialog-heading"><h2>Правила кампании</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <div class="dialog-heading"><h2 id="system-editor-title" data-pixel-icon="book">Правила кампании</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <p class="dialog-hint" id="system-welcome-hint" hidden>Выбери правила для первой кампании или создай свой профиль.</p>
       <label>Профиль<select name="custom"><option value="dnd">D&D 5e</option><option value="custom">Своя система</option></select></label>
+      <div class="session-actions">
+        <button type="button" id="copy-rules-profile" data-pixel-icon="copy">Настроить копию</button>
+        <button type="button" id="import-rules-profile" data-pixel-icon="download">Импорт JSON</button>
+        <button type="button" id="export-rules-profile" data-pixel-icon="upload">Экспорт JSON</button>
+        <input type="file" id="rules-profile-file" accept=".json,application/json" hidden>
+      </div>
       <fieldset id="custom-rules-fields">
-        <label>Название<input name="title" maxlength="50" placeholder="Quantum Space"></label>
+        <div class="form-row">
+          <label>Название<input name="title" maxlength="70" placeholder="Quantum Space"></label>
+          <label>Значок<select name="icon"></select></label>
+          <span id="system-icon-preview" data-pixel-icon="book" aria-hidden="true"></span>
+        </div>
         <div class="form-row">
           <label>Единицы<input name="unit" maxlength="12" placeholder="м"></label>
           <label>Единиц в клетке<input name="cell" type="number" min=".01" max="1000" step=".01" required></label>
@@ -579,9 +668,53 @@
           <label>Название здоровья<input name="health" maxlength="20" placeholder="Здоровье"></label>
           <label>Доп. ресурс<input name="resource" maxlength="20" placeholder="Щит"></label>
         </div>
-        <label>Состояния, по одному на строку<textarea name="conditions" rows="5" maxlength="1300" placeholder="Перегрев&#10;Разгерметизация"></textarea></label>
+        <div class="form-grid">
+          <label>Бросок проверки<select name="engine"></select></label>
+          <label>Очередь ходов<select name="initiative"></select></label>
+          <label>Запас движения<input name="speed" type="number" min="0" max="99999" step="any"></label>
+          <label id="initiative-field-option">Поле инициативы<select name="initiativeField"></select></label>
+        </div>
+        <label>Состояния, по одному на строку<textarea name="conditions" rows="4" maxlength="1300" placeholder="Перегрев&#10;Разгерметизация"></textarea></label>
+        <details><summary data-pixel-icon="people">Поля листа</summary>
+          <div id="profile-fields"></div><button type="button" id="add-profile-field" data-pixel-icon="plus">Добавить поле</button>
+        </details>
+        <details><summary data-pixel-icon="web">Сайты и подразделы</summary><div id="profile-websites"></div></details>
       </fieldset>
+      <details><summary data-pixel-icon="table">Случайные таблицы</summary>
+        <div id="profile-table-checklist"></div><button type="button" id="reset-profile-tables" data-pixel-icon="repeat">Вернуть стандартную подборку</button>
+      </details>
       <button type="submit" class="primary-button">Сохранить</button>
+    </form>
+  </dialog>
+  <dialog id="system-check-dialog" class="session-dialog system-dialog">
+    <form id="system-check-form">
+      <div class="dialog-heading"><h2 id="system-check-title" data-pixel-icon="dice">Проверка</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <div class="form-grid">
+        <label data-check="pool">Кубиков в пуле<input name="pool" type="number" min="1" max="50" value="5"></label>
+        <label data-check="modifier">Модификатор<input name="modifier" type="number" min="-100" max="100" value="0"></label>
+        <label><span id="system-difficulty-label">Сложность</span><input name="difficulty" type="number" min="-10" max="999" value="10"></label>
+        <label data-check="edge">Положение<select name="edge"><option value="">Обычный бросок</option><option value="high">Преимущество</option><option value="low">Помеха</option></select></label>
+        <label data-check="hunger">Кубиков Голода<input name="hunger" type="number" min="0" max="5" value="1"></label>
+        <label data-check="threshold">Порог успеха на d10<input name="threshold" type="number" min="2" max="10" value="8"></label>
+        <label data-check="percentileDice">Бонусные или штрафные d10<input name="percentileDice" type="number" min="-2" max="2" value="0"></label>
+        <label data-check="cancelOnes" class="checkbox-label"><input name="cancelOnes" type="checkbox"> Единицы отменяют успехи</label>
+        <label data-check="formula">Формула<input name="formula" value="2d6" maxlength="80"></label>
+      </div>
+      <div id="system-check-output" aria-live="polite"></div>
+      <button type="submit" class="primary-button" data-pixel-icon="dice">Бросить</button>
+    </form>
+  </dialog>
+  <dialog id="table-editor" class="session-dialog system-dialog">
+    <form id="table-editor-form">
+      <div class="dialog-heading"><h2 data-pixel-icon="table">Моя случайная таблица</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <div class="form-grid">
+        <label>Название<input name="title" maxlength="80" required></label>
+        <label>Значок<select name="icon"></select></label>
+        <label>Грани кубика<input name="dice" type="number" min="8" max="100" value="20"></label>
+      </div>
+      <div id="custom-table-rows"></div>
+      <button type="button" id="table-add-row" data-pixel-icon="plus">Добавить результат</button>
+      <div class="session-actions"><button type="submit" class="primary-button" data-pixel-icon="check">Сохранить</button><button type="button" id="table-delete" data-pixel-icon="trash">Удалить</button></div>
     </form>
   </dialog>
   <dialog id="zone-dialog" class="session-dialog">
@@ -589,6 +722,7 @@
       <div class="dialog-heading"><h2>Зона карты</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
       <label>Название<input name="title" maxlength="100" required placeholder="Шлюз"></label>
       <label>Подсказка мастеру<textarea name="message" rows="3" maxlength="600"></textarea></label>
+      <label>Цена движения в зоне<input name="cost" type="number" min="1" max="5" step=".25" value="1"></label>
       <label>Звук<select name="sound"><option value="">Без звука</option></select></label>
       <label>Открыть дверь<select name="doorId"><option value="">Без двери</option></select></label>
       <label class="checkbox-label"><input type="checkbox" name="once" checked> Срабатывает один раз</label>
@@ -605,13 +739,33 @@
     <label>Текущая кампания<select id="campaign-select"></select></label>
     <div class="session-actions"><button id="campaign-create" type="button" data-pixel-icon="plus">Создать</button><button id="campaign-rename" type="button" data-pixel-icon="pen">Переименовать</button></div>
     <div class="session-actions"><button id="campaign-export" type="button" data-pixel-icon="download">Экспорт архива</button><button id="campaign-import" type="button" data-pixel-icon="upload">Импорт архива</button></div>
+    <div class="session-actions"><button id="campaign-export-bundle" type="button" data-pixel-icon="bag">Собрать набор</button><button id="campaign-import-bundle" type="button" data-pixel-icon="upload">Импорт набора</button></div>
     <p id="campaign-status" class="dialog-hint" role="status" hidden></p>
+  </dialog>
+  <dialog id="bundle-dialog" class="session-dialog">
+    <form id="bundle-form">
+      <div class="dialog-heading"><h2 data-pixel-icon="bag">Набор материалов</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <label>Что перенести<select id="bundle-kind"><option value="scene">Сцены</option><option value="map">Карты</option><option value="npc">Заготовки персонажей</option></select></label>
+      <div id="bundle-items"></div>
+      <p class="dialog-hint">Набор включает связанные карты, заметки и медиа. При импорте он добавляется к открытой кампании.</p>
+      <button type="submit" class="primary-button" id="save-bundle" data-pixel-icon="download">Экспорт .advpack</button>
+    </form>
   </dialog>
   <dialog id="session-scenes" class="session-dialog">
     <div class="dialog-heading"><h2>Сцены</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
     <button id="new-session-scene" type="button" data-pixel-icon="scene">Сцена</button>
     <div id="session-scene-list"></div>
   </dialog>
+  <section id="scene-presentation" popover="auto" aria-label="Очередь показа">
+    <header><strong id="active-show-title"></strong><span id="active-show-step"></span></header>
+    <img id="next-show-image" alt="" decoding="async" hidden>
+    <p id="next-show-name"></p>
+    <div class="session-actions">
+      <button id="present-next-scene-image" class="primary-button" type="button" data-pixel-icon="turn">Показать следующее</button>
+      <button id="restart-scene-show" type="button" data-pixel-icon="repeat">В начало</button>
+      <button id="return-scene-map" type="button" data-pixel-icon="map">Вернуть карту</button>
+    </div>
+  </section>
   <dialog id="session-scene-edit" class="session-dialog">
     <form id="session-scene-form">
       <div class="dialog-heading"><h2>Сцена</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
@@ -629,6 +783,19 @@
         <label class="inline-check"><input type="checkbox" name="musicLoop"> Повторять трек</label>
       </fieldset>
       <label>Заметка<select name="noteId"></select></label>
+      <fieldset class="scene-show-options">
+        <legend data-pixel-icon="image">Очередь показа игрокам</legend>
+        <div class="scene-show-add"><label>Материал<select id="scene-show-source"></select></label>
+          <button type="button" id="scene-show-add" data-pixel-icon="plus">В очередь</button></div>
+        <ol id="scene-show-queue"></ol>
+      </fieldset>
+      <fieldset class="scene-ready">
+        <legend data-pixel-icon="check">Подготовка</legend>
+        <label><input type="checkbox" name="ready-map"> Карта готова</label>
+        <label><input type="checkbox" name="ready-battle"> Бой готов</label>
+        <label><input type="checkbox" name="ready-music"> Звук готов</label>
+        <label><input type="checkbox" name="ready-notes"> Заметки готовы</label>
+      </fieldset>
       <div class="session-actions"><button id="delete-session-scene" type="button" class="quiet" hidden data-pixel-icon="trash">Удалить</button><button type="submit" class="primary-button" data-pixel-icon="check">Сохранить</button></div>
     </form>
   </dialog>
@@ -641,7 +808,7 @@
       <button id="portal-pick-exit" type="button" data-pixel-icon="map">Выбрать выход на карте</button>
       <div id="portal-map-preview" hidden>
         <button id="portal-exit-map" type="button" aria-label="Карта назначения. Щёлкни по клетке выхода">
-          <img alt="" hidden><span id="portal-exit-grid"></span><span id="portal-exit-marker"></span>
+          <img alt="" hidden><span id="portal-exit-grid" class="map-grid"></span><span id="portal-exit-marker"></span>
         </button>
       </div>
       <button type="submit" class="primary-button" data-pixel-icon="check">Сохранить</button>
@@ -682,7 +849,18 @@
     <form id="map-note-form">
       <div class="dialog-heading"><h2>Заметка на карте</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
       <label>Заметка<select id="map-note-choice" required></select></label>
+      <label>Подпись метки<input id="map-note-caption" maxlength="80" placeholder="Заголовок заметки"></label>
       <button type="submit" class="primary-button" data-pixel-icon="check">Выбрать место</button>
+    </form>
+  </dialog>
+  <dialog id="remove-map-pin-dialog" class="session-dialog confirmation-dialog" aria-labelledby="remove-map-pin-title" aria-describedby="remove-map-pin-name">
+    <form id="remove-map-pin-form">
+      <div class="dialog-heading"><h2 id="remove-map-pin-title" data-pixel-icon="pin">Убрать метку с карты?</h2></div>
+      <p id="remove-map-pin-name"></p>
+      <div class="scene-confirm">
+        <button type="button" data-close-dialog autofocus data-pixel-icon="close">Отмена</button>
+        <button type="submit" class="primary-button" data-pixel-icon="trash">Убрать метку</button>
+      </div>
     </form>
   </dialog>
   <dialog id="shortcuts-dialog" class="session-dialog" aria-labelledby="shortcuts-title">
@@ -798,7 +976,11 @@
   <script src="portal-tools.js"></script>
   <script src="token-style.js"></script>
   <script src="map-tools.js"></script>
+  <script src="system-catalog.js"></script>
   <script src="rules-profile.js"></script>
+  <script src="random-tables.js"></script>
+  <script src="system-editor.js"></script>
+  <script src="table-tools.js"></script>
   <script src="campaign-setup.js"></script>
   <script src="map-workbench.js"></script>
   <script src="app.js"></script>

@@ -87,9 +87,18 @@ async function main() {
     await expect(names).toHaveText(['Бран', 'Ария', 'Сова']);
     await expect(arya.locator('.hp-form input')).toHaveValue('-2');
     await expect(page.locator('#next-turn')).toHaveAccessibleName('Начать бой');
+    await expect(page.locator('#end-combat')).toBeHidden();
     await page.click('#next-turn');
     await expect(page.locator('#next-turn')).toHaveAccessibleName('Следующий ход');
     await expect(list.locator('.active-turn .combat-name')).toHaveText('Бран');
+    const turnButtonsFit = tracker => tracker.evaluate(() => {
+      const next = document.getElementById('next-turn').getBoundingClientRect();
+      const end = document.getElementById('end-combat').getBoundingClientRect();
+      const toolbar = document.querySelector('.combat-toolbar').getBoundingClientRect();
+      const gap = end.left - next.right;
+      return end.width > 0 && Math.abs(next.top - end.top) < 1 && gap >= 0 && gap <= 10 && end.right <= toolbar.right + 1;
+    });
+    await expect.poll(() => turnButtonsFit(page)).toBe(true);
 
     await page.click('#screen-settings');
     await page.getByRole('button', { name: 'Белая надежда', exact: true }).click();
@@ -98,6 +107,7 @@ async function main() {
     await page.keyboard.press('Escape');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(940, 680));
     await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(940);
+    await expect.poll(() => turnButtonsFit(page)).toBe(true);
     await page.locator('#open-release-log').click({ trial: true });
     await page.locator('#screen-settings').click({ trial: true });
     const sizes = await page.evaluate(() => ({
@@ -112,6 +122,15 @@ async function main() {
     await expect(page.locator('#map-group-measure [data-pixel-icon]')).toHaveCount(4);
     await page.locator('[data-map-tool="cone"]').click({ trial: true });
     if (process.env.DM_SCREEN_CAPTURE) await page.screenshot({ path: path.join(directory, 'workspace-light.png'), animations: 'disabled' });
+    const opened = app.waitForEvent('window');
+    await page.click('[data-detach="combat"]');
+    const tracker = await opened;
+    await expect(tracker.locator('#next-turn')).toHaveAccessibleName('Следующий ход');
+    await app.evaluate(({ BrowserWindow }) => {
+      const owner = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('?panel=combat'));
+      owner.setSize(360, 480);
+    });
+    await expect.poll(() => turnButtonsFit(tracker)).toBe(true);
     assert.deepEqual(errors, []);
     console.log('PASS: offline release history, both welcome illustrations, combat labels and draft preservation, and narrow light workspace.');
     if (process.env.DM_SCREEN_CAPTURE) console.log(directory);
