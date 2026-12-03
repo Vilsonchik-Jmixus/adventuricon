@@ -782,21 +782,26 @@ $('open-gemini').onclick = async () => {
   const response = await result(api.referenceAction('gemini', $('reference-query').value));
   if (response?.copied) toast('Вопрос скопирован. Вставь его в Gemini.');
 };
-async function expandPanel(id) {
+async function expandPanel(id, { animate = true } = {}) {
   if (detachedPanel) return result(api.fullscreen());
-  const panel = document.querySelector(`[data-panel="${id}"]`), before = panel.getBoundingClientRect();
+  const panel = document.querySelector(`[data-panel="${id}"]`);
+  const before = animate && !ambience.motionReduced() ? panel.getBoundingClientRect() : null;
   const wasMap = expanded === 'map';
   if (expanded && expanded !== id) document.querySelector(`[data-panel="${expanded}"]`).classList.remove('expanded');
   const opening = expanded !== id;
   expanded = opening ? id : null;
   if (opening && id === 'map') expandedMapMode = 'fill';
-  panel.classList.toggle('expanded', opening); $('workspace').classList.toggle('has-expanded', opening);
+  panel.classList.toggle('expanded', opening);
+  $('workspace').classList.toggle('has-expanded', opening);
   if (wasMap || expanded === 'map') renderMap();
-  const after = panel.getBoundingClientRect(); animating = true; syncRemoteBounds();
-  if (!ambience.motionReduced()) {
+  if (before) {
+    const after = panel.getBoundingClientRect();
+    animating = true;
+    syncRemoteBounds();
     await panel.animate([{ transformOrigin: '0 0', transform: `translate(${before.x - after.x}px,${before.y - after.y}px) scale(${before.width / after.width},${before.height / after.height})`, opacity: 0.8 }, { transformOrigin: '0 0', transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.75,.25,1)' }).finished.catch(() => {});
+    animating = false;
   }
-  animating = false; syncRemoteBounds();
+  syncRemoteBounds();
 }
 async function loadMap(promise) {
   const context = currentContext();
@@ -995,7 +1000,7 @@ async function openStoryNote(id) {
   if (!state.story.notes.some(note => note.id === id)) return;
   if (!detachedPanel && detached.includes('characters') &&
       (await result(api.workspaceCommand({ panel: 'characters', command: 'note', id })))?.sent) return;
-  if (expanded && expanded !== 'characters') await expandPanel(expanded);
+  if (expanded && expanded !== 'characters') await expandPanel(expanded, { animate: false });
   selectCharacters('notes');
   storyBoard.reveal(id);
 }
