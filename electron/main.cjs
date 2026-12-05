@@ -255,7 +255,7 @@ function commit(action) {
   const next = reducer(state, action, changes);
   const oldBattle = state.battles.find(entry => entry.id === state.activeBattleId);
   const nextBattle = next.battles.find(entry => entry.id === oldBattle.id);
-  const fired = action.type === 'combat:next' && nextBattle.events !== oldBattle.events
+  const fired = ['combat:next', 'combatant:remove'].includes(action.type) && nextBattle.events !== oldBattle.events
     ? nextBattle.events.filter((item, index) => item.fired && !oldBattle.events[index]?.fired) : [];
   const board = state.boards.find(entry => entry.id === state.activeMapId);
   const after = next.boards.find(entry => entry.id === board.id);
@@ -312,7 +312,7 @@ function commit(action) {
       if (added.length) soundToMaster({ ids: added.map(effect => effect.id), category: 'effects' });
     }
   }
-  return { ok: true };
+  return changes.tableId ? { ok: true, id: changes.tableId } : { ok: true };
 }
 function handle(name, fn) {
   ipcMain.handle(name, async (event, payload) => {

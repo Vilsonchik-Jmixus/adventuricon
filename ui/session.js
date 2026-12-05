@@ -9,7 +9,7 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
   const queue = get('scene-show-queue'), addSource = get('scene-show-source');
   const showMenu = get('scene-presentation'), showButton = get('open-scene-presentation');
   const nextImage = get('next-show-image'), nextButton = get('present-next-scene-image');
-  let editingScene, draftQueue = [], showItems, activeShow, aheadImage, presenting = false;
+  let editingScene, draftQueue = [], editorItems, activeShow, aheadImage, presenting = false;
   const sound = get('scene-sound-options');
   const preset = form.elements.soundEnabled;
   const ambient = SoundLibrary.pads.filter(([, , loop]) => loop);
@@ -92,24 +92,45 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     await changeCampaign('export-bundle', { kind: bundleKind.value, ids });
   };
 
-  function showChoices(state) {
+  const mapEntry = { source: 'map', id: null, title: 'Вернуть карту' };
+  const showKey = item => item.source + ':' + (item.id ?? '');
+  function showItem(state, ref) {
+    if (ref.source === 'map') return mapEntry;
+    if (ref.source === 'location') return Locations.get(ref.id);
+    if (ref.source === 'gallery') return state.gallery.find(item => item.id === ref.id);
+    if (ref.source === 'portrait') {
+      for (const roster of Object.values(state.battlePortraits)) {
+        const actor = roster.find(item => item.id === ref.id);
+        if (actor) return actor;
+      }
+    }
+    return null;
+  }
+  function renderShowChoices() {
+    const state = getState(), battleId = form.elements.battleId.value || state.activeBattleId;
+    const previous = addSource.value;
     const choices = [
-      { title: 'Карта', items: [{ source: 'map', id: null, title: 'Вернуть карту' }] },
+      { title: 'Карта', items: [mapEntry] },
       { title: 'Галерея', items: state.gallery.map(item => ({ ...item, source: 'gallery' })) },
-      { title: 'Портреты текущего боя', items: state.combatants.filter(item => item.image)
-        .map(item => ({ ...item, source: 'portrait', title: item.name })) },
+      { title: 'Портреты боя сцены', items: (state.battlePortraits[battleId] ?? []).map(item => ({ ...item, source: 'portrait' })) },
       ...Locations.groups.map(group => ({ title: group.title, items: group.scenes.map(item => ({ ...item, source: 'location' })) })),
     ];
-    showItems = new Map(choices.flatMap(group => group.items.map(item => [showKey(item), item])));
-    return choices;
+    editorItems = new Map(choices.flatMap(group => group.items.map(item => [showKey(item), item])));
+    addSource.replaceChildren(...choices.filter(group => group.items.length).map(group => {
+      const options = document.createElement('optgroup');
+      options.label = group.title;
+      options.append(...group.items.map(item => new Option(item.title, showKey(item))));
+      return options;
+    }));
+    if (editorItems.has(previous)) addSource.value = previous;
   }
-  const showKey = item => item.source + ':' + (item.id ?? '');
-  const showTitle = item => showItems.get(showKey(item))?.title ?? (item.source === 'portrait' ? 'Портрет из другого боя' : 'Изображение недоступно');
+  form.elements.battleId.onchange = renderShowChoices;
   function renderQueue(keep) {
+    const state = getState();
     queue.replaceChildren(...draftQueue.map((entry, index) => {
       const row = document.createElement('li'), title = document.createElement('strong');
       const caption = document.createElement('input'), buttons = document.createElement('div');
-      title.textContent = showTitle(entry);
+      title.textContent = showItem(state, entry)?.title ?? 'Изображение недоступно';
       caption.disabled = entry.source === 'map';
       caption.maxLength = 100;
       caption.placeholder = 'Подпись для игроков';
@@ -137,7 +158,7 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     if (keep >= 0) queue.children[keep]?.querySelector('button:not(:disabled)')?.focus();
   }
   get('scene-show-add').onclick = () => {
-    const item = showItems.get(addSource.value);
+    const item = editorItems.get(addSource.value);
     if (item && draftQueue.length < 30) {
       draftQueue.push({ source: item.source, id: item.id, caption: '' });
       renderQueue();
@@ -145,6 +166,14 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
   };
   function selectedShow() {
     return activeShow && activeShow.campaign === getCampaigns().active && getState().scenes.find(entry => entry.id === activeShow.id);
+  }
+  function nextShowItem(entry, state) {
+    const queue = entry?.showQueue ?? [];
+    for (let index = activeShow?.step ?? 0; index < queue.length; index++) {
+      const ref = queue[index], item = showItem(state, ref);
+      if (item) return { index, ref, item };
+    }
+    return null;
   }
   function renderPresentationQueue() {
     const entry = selectedShow();
@@ -155,12 +184,12 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
       aheadImage = null;
       return;
     }
-    showChoices(getState());
-    const next = entry.showQueue[activeShow.step];
+    const next = nextShowItem(entry, getState());
     get('active-show-title').textContent = entry.title;
-    get('active-show-step').textContent = activeShow.step + ' / ' + entry.showQueue.length;
-    get('next-show-name').textContent = next ? showTitle(next) : 'Все материалы показаны';
-    const image = next && showItems.get(showKey(next));
+    get('active-show-step').textContent = (next?.index ?? entry.showQueue.length) + ' / ' + entry.showQueue.length;
+    get('next-show-name').textContent = next?.item.title ??
+      (activeShow.step === entry.showQueue.length ? 'Все материалы показаны' : 'Доступных материалов больше нет');
+    const image = next && { ...next.ref, ...next.item };
     const url = image?.image ? imageURL(image, true) : '';
     nextImage.hidden = !url;
     if (url && nextImage.getAttribute('src') !== url) nextImage.src = url;
@@ -174,11 +203,11 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     nextButton.disabled = presenting || !next;
   }
   nextButton.onclick = async () => {
-    const current = activeShow, entry = selectedShow()?.showQueue[current.step];
-    if (!entry || presenting) return;
+    const current = activeShow, next = nextShowItem(selectedShow(), getState());
+    if (!next || presenting) return;
     presenting = true;
     nextButton.disabled = true;
-    try { if (await present(entry) && activeShow === current) current.step++; }
+    try { if (await present(next.ref) && activeShow === current) current.step = next.index + 1; }
     finally { presenting = false; renderPresentationQueue(); }
   };
   get('restart-scene-show').onclick = () => { if (activeShow) activeShow.step = 0; renderPresentationQueue(); };
@@ -207,12 +236,7 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     for (const input of sound.querySelectorAll('[name=ambient]')) input.checked = entry?.sound?.loops.includes(input.value) ?? false;
     for (const slider of sound.querySelectorAll('input[type=range]')) slider.oninput();
     for (const key of readyKeys) form.elements['ready-' + key].checked = entry?.ready?.[key] === true;
-    addSource.replaceChildren(...showChoices(state).filter(group => group.items.length).map(group => {
-      const options = document.createElement('optgroup');
-      options.label = group.title;
-      options.append(...group.items.map(item => new Option(item.title, showKey(item))));
-      return options;
-    }));
+    renderShowChoices();
     draftQueue = (entry?.showQueue ?? []).map(item => ({ ...item }));
     renderQueue();
     get('delete-session-scene').hidden = !entry;
@@ -301,7 +325,7 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     renderScenes();
     openDialog(scenesDialog.id);
   };
-  return { openScene, sceneOpened, render() {
+  return { openScene, sceneOpened, renderPresentationQueue, render() {
     if (campaignDialog.open) renderCampaigns();
     if (scenesDialog.open) renderScenes();
     if (!get('preparation-scenes').hidden) renderPreparationScenes();

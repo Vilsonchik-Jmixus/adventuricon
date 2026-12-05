@@ -4,15 +4,16 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
   const query = get('table-search'), pack = get('table-pack'), die = get('table-die'), result = get('table-result');
   const results = get('table-results'), editor = get('table-editor'), form = get('table-editor-form'), rows = get('custom-table-rows');
   const draws = new Map(), dieByTable = new Map();
-  let selected, displayed, editContext, editing, campaign;
+  let selected, selectedKey, displayed, editContext, editing, campaign;
   const roll = max => Math.floor(Math.random() * max) + 1;
   const custom = () => getState().customTables ?? [];
   const tables = () => pack.value === 'all' ? [...RandomTables.entries, ...custom()] : RandomTables.tableChoices(getState().rules, custom());
   const searchKey = value => value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
   const noRepeat = get('table-no-repeat');
   function availableRows() {
-    const used = noRepeat.checked && draws.get(selected.id);
-    return used?.size && used.size < selected.rows.length ? selected.rows.filter(row => !used.has(row)) : selected.rows;
+    const used = noRepeat.checked && draws.get(selected.id)?.used;
+    const rows = selected.rows.map((row, index) => ({ ...row, index }));
+    return used?.size && used.size < rows.length ? rows.filter(row => !used.has(row.index)) : rows;
   }
   function drawRows() {
     if (!selected) return;
@@ -27,7 +28,10 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
   }
   function select(table) {
     if (selected === table) return;
+    const key = table?.group === 'user' ? JSON.stringify(table) : table?.id;
     selected = table;
+    if (key && key === selectedKey) return;
+    selectedKey = key;
     displayed = null;
     result.hidden = true;
     article.hidden = !table;
@@ -36,15 +40,16 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
     get('table-title').dataset.pixelIcon = table.icon;
     get('table-edit').hidden = table.group !== 'user';
     get('table-source').hidden = !table.source;
+    if (draws.get(table.id)?.key !== key) draws.delete(table.id);
     die.min = Math.max(8, table.rows.length);
-    die.value = dieByTable.get(table.id) ?? table.dice;
+    die.value = RandomTables.diceSize(dieByTable.get(table.id) ?? table.dice, table.rows.length);
     drawRows();
   }
   function render() {
     if (panel.hidden || !getState()) return;
     if (campaign !== context().expectedCampaignId) {
       campaign = context().expectedCampaignId;
-      selected = null;
+      select(null);
       draws.clear();
       dieByTable.clear();
     }
@@ -56,7 +61,7 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
       button.type = 'button';
       button.dataset.selectRandomTable = table.id;
       button.dataset.pixelIcon = table.icon;
-      button.setAttribute('aria-pressed', String(table === selected));
+      button.setAttribute('aria-pressed', String(table.id === selected?.id));
       button.textContent = table.title;
       return button;
     }));
@@ -81,15 +86,14 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
     dieByTable.set(selected.id, Number(die.value));
     if (noRepeat.checked) {
       const drawn = draws.get(selected.id);
-      if (!drawn || drawn.size >= selected.rows.length) draws.set(selected.id, new Set());
+      if (!drawn || drawn.used.size >= selected.rows.length) draws.set(selected.id, { key: selectedKey, used: new Set() });
     }
     const remaining = availableRows();
     const size = Number(die.value), number = roll(size);
     const ranges = RandomTables.distribution(remaining, size);
-    const index = ranges.findIndex(row => number >= row.start && number <= row.end);
-    const pick = ranges[index];
+    const pick = ranges.find(row => number >= row.start && number <= row.end);
     displayed = { ...pick, number, size };
-    if (noRepeat.checked) draws.get(selected.id).add(remaining[index]);
+    if (noRepeat.checked) draws.get(selected.id).used.add(pick.index);
     get('table-roll-value').textContent = `1d${size} → ${number}`;
     get('table-result-text').textContent = displayed.content;
     const next = get('table-follow');
@@ -158,14 +162,19 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
       const [kind, ref] = element.querySelector('[data-target]').value.split(':');
       return { content: element.querySelector('[data-outcome]').value, weight: Number(element.querySelector('[data-weight]').value), kind, ref };
     });
-    const response = await dispatch('table:save', { id: editing?.id, title: form.elements.title.value,
+    const existing = editing?.id;
+    const response = await dispatch('table:save', { id: existing, title: form.elements.title.value,
       icon: form.elements.icon.value, dice: Number(form.elements.dice.value), rows: tableRows }, editContext);
     if (response?.ok) {
-      if (editing) draws.delete(editing.id);
+      if (existing) {
+        draws.delete(existing);
+        dieByTable.delete(existing);
+        select(null);
+      }
       closeDialog(editor);
       pack.value = 'all';
       query.value = '';
-      select(custom().at(-1));
+      select(custom().find(table => table.id === response.id));
       render();
     }
   };

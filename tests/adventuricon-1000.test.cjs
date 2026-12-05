@@ -15,6 +15,48 @@ const { ScreenThemes } = require('../ui/themes.js');
 
 const apply = (state, type, payload) => reducer(state, { type, payload });
 
+test('editing one table keeps the other tables and their order intact', () => {
+  let state = initialState();
+  state = apply(state, 'table:save', { title: 'Находки', rows: [{ content: 'Ключ' }] });
+  state = apply(state, 'table:save', { title: 'Слухи', rows: [{ content: 'Закрытый тракт' }] });
+  const [finds, rumors] = state.customTables;
+  state = apply(state, 'table:save', { ...finds, title: 'Находки в подземелье' });
+  assert.deepEqual(state.customTables.map(table => table.id), [finds.id, rumors.id]);
+  assert.equal(state.customTables[0].title, 'Находки в подземелье');
+  assert.equal(state.customTables[1], rumors);
+  const edited = state.customTables;
+  state = apply(state, 'gallery:add', { title: 'Мост', image: 'bridge.png' });
+  assert.equal(state.customTables, edited);
+});
+
+test('removing the active combatant advances the fight and completes a round when needed', () => {
+  let state = initialState();
+  for (const name of ['Страж', 'Мира', 'Дозорный', 'Лучник']) state = apply(state, 'combatant:add', { name });
+  const [guard, mira, scout, archer] = activeView(state).order;
+  state = apply(state, 'journal:session', { title: 'Дозор' });
+  state = apply(state, 'combat:event-save', { title: 'Начался дождь', round: 2 });
+  state = apply(state, 'combatant:conditions', { id: guard, conditions: ['prone'], durations: { prone: 1 } });
+  for (let i = 0; i < 3; i++) state = apply(state, 'combat:next');
+  assert.equal(activeView(state).turn, scout);
+  state = apply(state, 'combatant:remove', { id: scout });
+  assert.equal(activeView(state).turn, archer);
+  assert.equal(activeView(state).round, 1);
+  assert.deepEqual(activeView(state).acted, [guard, mira]);
+  state = apply(state, 'combatant:remove', { id: archer });
+  assert.equal(activeView(state).round, 2);
+  assert.equal(activeView(state).turn, guard);
+  assert.deepEqual(activeView(state).acted, []);
+  assert.equal(activeView(state).movementUsed, 0);
+  assert.equal(activeView(state).combatants[0].effects.length, 0);
+  assert.equal(activeView(state).roundEvents[0].fired, true);
+  assert.equal(state.journal.sessions[0].entries.length, 1);
+  state = apply(state, 'combatant:remove', { id: mira });
+  assert.equal(activeView(state).turn, guard);
+  state = apply(state, 'combatant:remove', { id: guard });
+  assert.equal(activeView(state).turn, null);
+  assert.equal(activeView(state).round, 1);
+});
+
 test('system presets keep selectable tables, mechanics and public fields independent', () => {
   assert.equal(Rules.presets.length, 8);
   assert.equal(Tables.entries.length, 30);

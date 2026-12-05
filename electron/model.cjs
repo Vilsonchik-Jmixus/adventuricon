@@ -127,6 +127,20 @@ function choicesFor(entries, previous, choices, battle = false) {
     id === choices[i].id && title === choices[i].title && (!battle || linkedMapId === choices[i].linkedMapId))) return choices;
   return battle ? entries.map(({ id, title, linkedMapId }) => ({ id, title, linkedMapId })) : entries.map(({ id, title }) => ({ id, title }));
 }
+function portraitsByBattle(battles, previousBattles, previous = {}) {
+  if (battles === previousBattles) return previous;
+  const previousRosters = new Map(previousBattles?.map(({ id, combatants }) => [id, combatants]));
+  const groups = battles.map(({ id, combatants }) => {
+    const old = previous[id];
+    if (old && combatants === previousRosters.get(id)) return [id, old];
+    const actors = combatants.filter(actor => actor.image);
+    if (old?.length === actors.length && actors.every(({ id, name, image }, i) =>
+      id === old[i].id && name === old[i].title && image === old[i].image)) return [id, old];
+    return [id, actors.map(({ id, name, image }) => ({ id, title: name, image }))];
+  });
+  return groups.length === Object.keys(previous).length && groups.every(([id, actors]) => previous[id] === actors)
+    ? previous : Object.fromEntries(groups);
+}
 function activeView(state) {
   if (state === lastViewState) return lastView;
   const battle = state.battles.find(entry => entry.id === state.activeBattleId);
@@ -154,6 +168,7 @@ function activeView(state) {
   lastView = {
     revision: state.revision, music: state.music, layout: state.layout, gallery: state.gallery, bookmarks: state.bookmarks, library: state.library, story: state.story,
     activeBattleId: battle.id, activeMapId: board.id, scenes: state.scenes, notePins: board.notePins,
+    battlePortraits: portraitsByBattle(state.battles, lastViewState?.battles, lastView?.battlePortraits),
     battleChoices: choicesFor(state.battles, lastViewState?.battles, lastView?.battleChoices, true),
     mapChoices: choicesFor(state.boards, lastViewState?.boards, lastView?.mapChoices),
     rules: state.rules, rulesSaved: state.rulesSaved, sites: state.sites, zones: board.zones,
@@ -382,6 +397,33 @@ const terrainPoint = point => {
 function replaceActive(entries, id, copy) {
   return entries.map(entry => entry.id === id ? copy(entry) : entry);
 }
+function advanceTurn(state, battle) {
+  const order = battleOrder(battle, state.rules).map(actor => actor.id);
+  if (!order.length) return;
+  if (battle.turn && !battle.acted.includes(battle.turn)) battle.acted = [...battle.acted, battle.turn];
+  const next = order.find(id => !battle.acted.includes(id));
+  if (next) battle.turn = next;
+  else {
+    battle.round++;
+    battle.acted = [];
+    battle.turn = order[0];
+    if (battle.combatants.some(actor => actor.durations && Object.keys(actor.durations).length)) {
+      battle.combatants = battle.combatants.map(advanceConditions);
+    }
+  }
+  battle.movementUsed = 0;
+  if (state.rules.fieldList.some(field => field.reset)) {
+    battle.combatants = replaceActive(battle.combatants, battle.turn, actor => RulesProfile.nextTurn(actor, state.rules));
+  }
+  const due = battle.events.filter(event => !event.fired && event.round <= battle.round);
+  if (!due.length) return;
+  const ids = new Set(due.map(event => event.id));
+  battle.events = battle.events.map(event => ids.has(event.id) ? { ...event, fired: true } : event);
+  const session = state.journal.sessions.find(entry => entry.id === state.journal.active);
+  if (session) state.journal = { ...state.journal, sessions: replaceActive(state.journal.sessions, session.id, entry => ({
+    ...entry, entries: [...entry.entries, ...due.map(event => journalEntry(`${battle.title} · Раунд ${event.round}. ${event.title}`, 'event'))]
+  })) };
+}
 function copyForAction(state, type, p) {
   // Structural operations that touch several saved encounters still make a full transactional copy.
   const s = { ...state };
@@ -401,7 +443,6 @@ function copyForAction(state, type, p) {
           c.id === id || type === 'combat:reset-initiative' || type === 'combat:roll-initiative' && !p.id ? { ...c } : c);
       }
       if (['combatant:hp', 'combatant:edit', 'combatant:undo'].includes(type)) copy.history = [...battle.history];
-      if (type === 'combat:next') copy.acted = [...battle.acted];
       return copy;
     });
     return s;
@@ -448,8 +489,8 @@ function copyForAction(state, type, p) {
     s.layout = { ...state.layout, windows: { ...state.layout.windows }, preparation: { ...preparationSizes, ...state.layout.preparation } };
     return s;
   }
-  const { journal, rules, rulesSaved, sites, ...rest } = state;
-  return { ...structuredClone(rest), journal, rules, rulesSaved, sites };
+  const { journal, rules, rulesSaved, sites, customTables, ...rest } = state;
+  return { ...structuredClone(rest), journal, rules, rulesSaved, sites, customTables };
 }
 function reducer(state, action, changes) {
   const p = action.payload || {};
@@ -484,7 +525,8 @@ function reducer(state, action, changes) {
       if (!existing && previous.length >= 40) throw new Error('В кампании уже 40 своих таблиц');
       const table = readCustomTable({ ...p, id: existing?.id ?? randomUUID() });
       if (!table) throw new Error('Добавь хотя бы один результат');
-      s.customTables = [...previous.filter(item => item.id !== table.id), table];
+      s.customTables = existing ? replaceActive(previous, table.id, () => table) : [...previous, table];
+      if (changes) changes.tableId = table.id;
       break;
     }
     case 'table:remove':
@@ -682,7 +724,13 @@ function reducer(state, action, changes) {
       battle.history = battle.history.filter(entry => entry.id !== p.id);
       battle.acted = battle.acted.filter(id => id !== p.id);
       if (battle.manualOrder) battle.manualOrder = battle.manualOrder.filter(id => id !== p.id);
-      if (battle.turn === p.id) battle.turn = null; break;
+      if (battle.turn === p.id) {
+        battle.turn = null;
+        battle.movementUsed = 0;
+        if (!battle.combatants.length) battle.round = 1;
+        else if (s.rules.initiative !== 'none') advanceTurn(s, battle);
+      }
+      break;
     case 'combatant:hp': {
       const c = battle.combatants.find(c => c.id === p.id); if (!c) break;
       const next = hpValue(c.hp, c.maxHp, p.expression);
@@ -815,36 +863,10 @@ function reducer(state, action, changes) {
       battle.round = 1;
       battle.acted = [];
       break;
-    case 'combat:next': {
+    case 'combat:next':
       if (s.rules.initiative === 'none') throw new Error('Очередь отключена в правилах кампании');
-      const order = battleOrder(battle, s.rules).map(c => c.id);
-      if (!order.length) break;
-      if (battle.turn && !battle.acted.includes(battle.turn)) battle.acted.push(battle.turn);
-      const next = order.find(id => !battle.acted.includes(id));
-      if (next) battle.turn = next;
-      else {
-        battle.round++;
-        battle.acted = [];
-        battle.turn = order[0];
-        if (battle.combatants.some(actor => actor.durations && Object.keys(actor.durations).length)) {
-          battle.combatants = battle.combatants.map(advanceConditions);
-        }
-      }
-      battle.movementUsed = 0;
-      if (s.rules.fieldList.some(field => field.reset)) {
-        battle.combatants = replaceActive(battle.combatants, battle.turn, actor => RulesProfile.nextTurn(actor, s.rules));
-      }
-      const due = battle.events.filter(event => !event.fired && event.round <= battle.round);
-      if (due.length) {
-        const ids = new Set(due.map(event => event.id));
-        battle.events = battle.events.map(event => ids.has(event.id) ? { ...event, fired: true } : event);
-        const session = s.journal.sessions.find(entry => entry.id === s.journal.active);
-        if (session) s.journal = { ...s.journal, sessions: replaceActive(s.journal.sessions, session.id, entry => ({
-          ...entry, entries: [...entry.entries, ...due.map(event => journalEntry(`${battle.title} · Раунд ${event.round}. ${event.title}`, 'event'))]
-        })) };
-      }
+      advanceTurn(s, battle);
       break;
-    }
     case 'journal:session': {
       const title = text(p.title);
       if (!title) throw new Error('Укажи название сессии');

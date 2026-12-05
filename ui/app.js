@@ -15,6 +15,7 @@ let restoreMapCamera = false, cancelTokenDrag = null;
 let masterAutoFit = false, expandedMapMode = 'fill', boardLayout, boardProjection;
 let playerBlackout = false;
 let selectedToken = null, placement = null, removal = null, editingTemplate = null;
+let tokenToolsOpen = false;
 let mapItemDraft = null, importedCharacter = null, readingCharacter = false;
 let cancelEventCells;
 let musicPosition, seekingTrack = false, cancelMusicFade;
@@ -1871,15 +1872,29 @@ $('map-item-form').onsubmit = async event => {
   }
 };
 
-function pickToken(id) {
+function pickToken(id, showTools = true) {
   selectedToken = id;
+  tokenToolsOpen = Boolean(id && showTools);
   for (const token of $('map-tokens').children) token.classList.toggle('selected-token', token.dataset.token === id);
   positionTokenTools();
 }
+function selectedMapToken() {
+  return selectedToken && $('map-tokens').querySelector('[data-token="' + CSS.escape(selectedToken) + '"]');
+}
+function toggleTokenTools(target) {
+  if (isPlayerMap || draggingToken || placement || mapScene.isEditing() || mapTools?.active() ||
+      cancelEventCells || viewport.classList.contains('editing-map-zones')) return false;
+  const token = target ?? selectedMapToken();
+  if (!token) return false;
+  const id = token.dataset.token;
+  const show = id !== selectedToken || !tokenToolsOpen || $('token-tools-inline').hidden;
+  pickToken(id, show);
+  token.focus({ preventScroll: true });
+  return true;
+}
 function positionTokenTools() {
   const tools = $('token-tools-inline');
-  const token = !isPlayerMap && !draggingToken && !placement && !mapScene.isEditing() && selectedToken &&
-    $('map-tokens').querySelector('[data-token="' + CSS.escape(selectedToken) + '"]');
+  const token = tokenToolsOpen && !isPlayerMap && !draggingToken && !placement && !mapScene.isEditing() && selectedMapToken();
   if (!token || !viewport.getClientRects().length) { tools.hidden = true; return; }
   const view = viewport.getBoundingClientRect(), box = token.getBoundingClientRect();
   if (box.right <= view.left || box.left >= view.right || box.bottom <= view.top || box.top >= view.bottom) { tools.hidden = true; return; }
@@ -1903,6 +1918,11 @@ $('token-tools-inline').onclick = event => {
   if (action === 'settings') openTokenMenu(token.combatantId);
   if (action === 'visibility') dispatch('token:visibility', { id: token.combatantId, hidden: !token.hidden });
 };
+viewport.closest('.map-view').addEventListener('auxclick', event => {
+  if ((event.button !== 3 && event.button !== 4) || event.pointerType === 'touch' ||
+      document.querySelector('dialog[open]')) return;
+  if (toggleTokenTools(event.target.closest('[data-token]'))) event.preventDefault();
+});
 function setPlacement(value) {
   if (value) mapTools?.close();
   placement = value;
@@ -2422,6 +2442,14 @@ document.addEventListener('keydown', e => {
     return;
   }
   const onMap = !isPlayerMap && !modal && e.target.closest('#map-viewport');
+  if (onMap && e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      (e.target === viewport || e.target.matches('[data-token]'))) {
+    const token = e.target.closest('[data-token]') ?? $('map-tokens').querySelector('[data-token]:hover');
+    if (e.repeat ? token || selectedMapToken() : toggleTokenTools(token)) {
+      e.preventDefault();
+      return;
+    }
+  }
   if (onMap && draggingToken && !e.repeat && e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     rulerShortcut?.(e.altKey);
@@ -2449,6 +2477,12 @@ document.addEventListener('keydown', e => {
     if (mapTools?.close()) { e.preventDefault(); return; }
     if (placement) { e.preventDefault(); setPlacement(null); return; }
     if (mapScene.hideEditor()) { e.preventDefault(); return; }
+    if (e.target.closest('.map-view') && !$('token-tools-inline').hidden) {
+      e.preventDefault();
+      pickToken(selectedToken, false);
+      selectedMapToken()?.focus({ preventScroll: true });
+      return;
+    }
     if (!isPlayerMap && state && !e.repeat) {
       e.preventDefault();
       if (detachedPanel) result(api.openMasterSettings());
@@ -2471,7 +2505,7 @@ $('map-tokens').addEventListener('dblclick', e => {
   if (token && !isPlayerMap && !placement && !mapScene.isEditing()) askRemoveToken(token.dataset.token);
 });
 $('map-tokens').addEventListener('focusin', e => {
-  if (!isPlayerMap && e.target.dataset.token) pickToken(e.target.dataset.token);
+  if (!isPlayerMap && e.target.dataset.token && e.target.dataset.token !== selectedToken) pickToken(e.target.dataset.token);
 });
 function drawMovementRuler(map, cells, blocked, size, budget) {
   const layer = $('movement-ruler');
@@ -2505,9 +2539,10 @@ $('map-tokens').addEventListener('pointerdown', e => {
   const id = token.dataset.token, m = { ...state.map }, z = mapDrawingZoom();
   const original = state.tokens.find(t => t.combatantId === id);
   if (!original) return;
+  draggingToken = true;
   token.focus({ preventScroll: true });
   pickToken(id);
-  e.preventDefault(); draggingToken = true; token.classList.add('dragging'); token.setPointerCapture(e.pointerId);
+  e.preventDefault(); token.classList.add('dragging'); token.setPointerCapture(e.pointerId);
   const context = currentContext();
   const revision = state.revision;
   const previewsFog = state.fog.enabled && state.visionOrigins.includes(id);
@@ -2818,7 +2853,7 @@ function readWindowState(value) {
     }
   }
   if (switched || state?.activeBattleId !== value.state.activeBattleId) setPlacement(null);
-  if (switched) selectedToken = null;
+  if (switched) { selectedToken = null; tokenToolsOpen = false; }
   if (switched || rotated) {
     cancelTokenDrag?.();
     cancelAnimationFrame(pendingMapFrame);
@@ -2911,8 +2946,10 @@ function applyWindowPatch(patch) {
   if ((updated('gallery') || metadata('recentImages', 'presentation')) && charactersTab === 'gallery') renderGallery();
   if (updated('story') && charactersTab === 'notes') storyBoard.render();
   if (referenceTablesOpen && updated('rules', 'customTables')) tableTools.render();
-  if (!detachedPanel && (before.layout.mode !== next.layout.mode ||
-      updated('scenes') || metadata('campaigns', 'detached'))) sessionTools.render();
+  if (!detachedPanel) {
+    if (before.layout.mode !== next.layout.mode || updated('scenes') || metadata('campaigns', 'detached')) sessionTools.render();
+    else if (updated('gallery', 'battlePortraits')) sessionTools.renderPresentationQueue();
+  }
   if (layoutChanged || slotsChanged) requestAnimationFrame(syncRemoteBounds);
 }
 let initialized = false;
