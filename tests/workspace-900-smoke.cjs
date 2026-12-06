@@ -49,7 +49,10 @@ async function main() {
 
     await page.click('#screen-settings');
     const settings = page.locator('#screen-settings-dialog');
-    await expect(settings.locator('legend')).toHaveText(['Цветовая тема', 'Приветствие и подсказки', 'Кампания и управление', '8-битные звуки']);
+    await expect(settings.locator('legend')).toHaveText([
+      'Цветовая тема', 'Приветствие и подсказки', 'Кампания и управление',
+      'Жетоны на карте', 'Скачивание музыки', '8-битные звуки',
+    ]);
     await page.selectOption('#welcome-illustration', 'tavern');
     await page.click('#preview-welcome');
     await expect(page.locator('#welcome-art-image')).toHaveAttribute('src', 'assets/welcome-tavern.webp');
