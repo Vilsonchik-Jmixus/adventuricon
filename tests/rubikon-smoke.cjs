@@ -137,6 +137,10 @@ async function checkNotes(page) {
   const note = page.locator('.story-note').filter({ hasText: 'След у стены' });
   await expect(note.locator('.story-note-title')).toHaveAttribute('data-pixel-icon', 'pin');
   await expect.poll(() => note.evaluate(node => node.style.getPropertyValue('--note-accent'))).toBe('#729986');
+  await page.evaluate(() => dm.setTheme('light'));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(note.locator('.story-note-title')).toHaveCSS('border-left-color', 'rgb(114, 153, 134)');
+  await page.evaluate(() => dm.setTheme('tavern'));
 }
 
 function wave() {
