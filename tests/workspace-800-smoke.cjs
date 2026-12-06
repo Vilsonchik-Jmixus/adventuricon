@@ -71,6 +71,8 @@ async function main() {
       const id = state.combatants[0].id;
       const response = await dm.dispatch('token:add', { id, col: 0, row: 1 });
       if (!response.ok) throw Error(response.error);
+      const revealed = await dm.dispatch('token:visibility', { id, hidden: false });
+      if (!revealed.ok) throw Error(revealed.error);
       return id;
     });
 
