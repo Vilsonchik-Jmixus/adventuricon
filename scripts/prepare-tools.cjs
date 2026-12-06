@@ -4,9 +4,10 @@ const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const ytDlpVersion = '2026.11.23';
-const ffmpegRelease = 'autobuild-2026-11-20-12-40';
-const ffmpegArchive = 'ffmpeg-n9.0.2-61-gd59078794d-win64-lgpl-shared-9.0.zip';
-const ffmpegHash = '4bb5e4c160463533d2e020bdc9b8429e9d1b8cdff1cddafa264db09a25f56069';
+// The provider retains the last build of each month for two years.
+const ffmpegRelease = 'autobuild-2026-11-30-12-45';
+const ffmpegArchive = 'ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip';
+const ffmpegHash = '6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7';
 const ytDlpAssets = {
   'win32-x64': 'yt-dlp.exe',
   'darwin-x64': 'yt-dlp_macos',
@@ -81,7 +82,7 @@ async function prepareFfmpeg(dir) {
   const version = execFileSync(path.join(target, 'ffmpeg.exe'), ['-version'], { encoding: 'utf8', windowsHide: true });
   const encoders = execFileSync(path.join(target, 'ffmpeg.exe'), ['-hide_banner', '-encoders'], { encoding: 'utf8', windowsHide: true });
   if (!encoders.includes('libmp3lame')) throw new Error('В сборке FFmpeg отсутствует кодек MP3');
-  await fs.writeFile(path.join(target, 'BUILD.txt'), `${version}\nArchive: ${source}\nSHA256 ${ffmpegHash}\nBuild scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds\nFFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/d59078794d\n`);
+  await fs.writeFile(path.join(target, 'BUILD.txt'), `${version}\nArchive: ${source}\nSHA256 ${ffmpegHash}\nBuild scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds\nFFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/b19b76de55\n`);
   console.log('FFmpeg: SHA256 verified, MP3 encoder available');
 }
 (async () => {

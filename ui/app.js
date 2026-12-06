@@ -1963,7 +1963,7 @@ function tokenSelectionReady() {
   return Boolean(boardProjection && !draggingToken && !placement && !mapScene.isEditing() && !mapTools?.active() &&
     !cancelEventCells && !viewport.classList.contains('editing-map-zones') && !document.querySelector('dialog[open]'));
 }
-const tokenSelection = isPlayerMap ? null : (() => {
+const tokenSelection = mapWorkbench ? (() => {
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'select-token-group';
@@ -1974,7 +1974,7 @@ const tokenSelection = isPlayerMap ? null : (() => {
   $('map-workbench').before(button);
   return createTokenSelection({ viewport, button, box: $('token-selection-box'), canStart: tokenSelectionReady,
     select: ids => selectTokens(ids) });
-})();
+})() : null;
 const groupForm = $('token-group-form');
 let groupEdit;
 function openTokenGroup(action) {
