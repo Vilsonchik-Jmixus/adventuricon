@@ -52,14 +52,20 @@ async function main() {
     }, [type, payload]);
     const hero = (await dispatch('combatant:add', { name: 'Мира', role: 'player' })).combatants[0];
     await dispatch('token:add', { id: hero.id, col: 2, row: 2 });
+    await dispatch('token:visibility', { id: hero.id, hidden: false });
     const enemy = (await dispatch('combatant:add', { name: 'Скрытый враг' })).combatants.find(actor => actor.id !== hero.id);
     await dispatch('token:add', { id: enemy.id, col: 3, row: 3 });
     await dispatch('token:visibility', { id: enemy.id, hidden: true });
     await dispatch('fog:enabled', { enabled: true });
     await dispatch('combat:next');
     await expect(surface.locator('#map-fog')).toBeVisible();
+    await expect(surface.locator('.token-name')).toHaveText('Мира');
     await expect(surface.locator('#map-turn-order')).toContainText('Мира');
     await expect(surface.locator('#map-turn-order')).not.toContainText('Скрытый враг');
+    await dispatch('token:visibility', { id: enemy.id, hidden: false });
+    await expect(surface.locator('.token-name')).toHaveText(['Мира', 'Скрытый враг']);
+    await expect(surface.locator('.token-health-crystal')).toHaveCount(1);
+    await dispatch('token:visibility', { id: enemy.id, hidden: true });
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, path.resolve('ui/assets/icon.png'));

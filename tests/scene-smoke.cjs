@@ -37,6 +37,7 @@ function fogAlpha(page, x, y) {
 async function main() {
   app = await _electron.launch({ executablePath: require('electron'), args: [path.resolve('.')], env, timeout: 45_000 });
   const master = await app.firstWindow();
+  assert.equal((await master.evaluate(() => dm.desktopSettings({ hideNewTokens: false }))).ok, true);
   await expect(master.locator('#version')).toHaveText(`v${require('../package.json').version}`);
   await master.click('#map-settings');
   const field = await master.locator('#grid-form [name="grid"]').boundingBox();

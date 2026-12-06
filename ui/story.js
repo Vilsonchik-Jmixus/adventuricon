@@ -4,6 +4,14 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
   const cards = get('story-cards'), ropes = get('story-ropes'), strokes = get('story-strokes');
   const draftPath = get('story-draft'), message = get('story-instruction');
   const dialog = get('story-dialog');
+  const color = get('story-note-color'), icon = get('story-note-icon');
+  const colors = {
+    '': 'Цвет темы', '#a96f66': 'Терракота', '#b69b5a': 'Старое золото',
+    '#729986': 'Шалфей', '#6b9ab2': 'Стальное небо', '#997eb0': 'Сумерки', '#b47e9c': 'Вереск',
+  };
+  color.replaceChildren(...Object.entries(colors).map(([id, name]) => new Option(name, id)));
+  icon.replaceChildren(new Option('Без значка', ''),
+    ...Object.entries(RulesProfile.icons).map(([id, name]) => new Option(name, id)));
   let tool = 'move', source = null, gesture, ignoreClick = false;
   let editing, newPosition, lastRender, editingText;
   const renderedNotes = new WeakMap();
@@ -160,6 +168,11 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
       renderedNotes.set(card, note);
       return card;
     }
+    if (/^#[0-9a-f]{6}$/i.test(note.color)) {
+      card.classList.add('note-with-accent');
+      card.style.setProperty('--note-accent', note.color);
+    }
+    if (note.icon) title.dataset.pixelIcon = RulesProfile.icon(note.icon);
     body.className = 'story-note-body';
     body.textContent = note.body;
     pin.type = 'button';
@@ -213,6 +226,7 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
         existing.delete(note.id);
         if (!card) cards.append(createCard(note));
         else if (before.kind !== note.kind || before.title !== note.title || before.body !== note.body ||
+          before.color !== note.color || before.icon !== note.icon ||
           (before.images ?? []).join(',') !== (note.images ?? []).join(',')) card.replaceWith(createCard(note));
         else {
           placeCard(card, note);
@@ -266,6 +280,9 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     get('story-dialog-title').textContent = freeText ? 'Текст на доске' : 'Сюжетная заметка';
     get('story-title').parentElement.hidden = freeText;
     get('story-image-tools').hidden = freeText;
+    get('story-style-fields').hidden = freeText;
+    color.value = note?.color ?? '';
+    icon.value = note?.icon ?? '';
     imageDraft.reset(note?.images);
     get('story-delete').hidden = !note;
     get('story-pin-map').hidden = !note;
@@ -294,7 +311,7 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     event.preventDefault();
     if (imageDraft.busy) return;
     const fields = editingText ? { kind: 'text', body: get('story-body').value } :
-      { title: get('story-title').value, body: get('story-body').value, images: imageDraft.assets };
+      { title: get('story-title').value, body: get('story-body').value, images: imageDraft.assets, color: color.value, icon: icon.value };
     const position = editing ? null : newPosition ?? firstFreePosition(fields);
     const response = await dispatch('story:save', { id: editing, ...position, ...fields });
     if (response?.ok) {

@@ -14,6 +14,7 @@ const { ReleaseUpdater, releases } = require('./release-updater.cjs');
 const { ScreenThemes, themeIcon } = require('../ui/themes.js');
 const { Locations } = require('../ui/locations.js');
 const { createCampaignStore, writeJSON, assetPattern } = require('./campaigns.cjs');
+const { createDesktopSettings, modes: startupModes, musicModes, bitrate: mp3Bitrate, exportedName } = require('./desktop-settings.cjs');
 const { createCampaignWriter } = require('./campaign-writer.cjs');
 const { createThumbnails } = require('./thumbnails.cjs');
 const { rememberMapAction, rememberTravel, undoMapAction } = require('./map-history.cjs');
@@ -82,6 +83,7 @@ const windows = new Map(), remotes = new Map(), sleepingSites = new Map(), windo
 const publicActors = new WeakMap();
 let mainWindow, state, store, assets, quitting = false, downloadProcess = null;
 let campaigns, campaignBusy = false;
+let desktopSettings;
 let closingForSave = false, didFlushOnQuit = false;
 const campaignWriter = createCampaignWriter(error => {
   console.warn('Не удалось сохранить кампанию:', error.message);
@@ -218,6 +220,7 @@ const independentPanels = {
 const extendedLimits = {
   'workspace:rules': 150000, 'story:save': 125000, 'story:draw': 125000, 'map:draw': 125000,
   'combatant:add': 60000, 'combatant:edit': 60000, 'library:save': 60000, 'table:save': 32000,
+  'token:move-group': 150000, 'token:effect': 150000, 'token:settings': 150000, 'token:visibility': 150000,
 };
 function broadcast() {
   const view = activeView(state);
@@ -252,7 +255,7 @@ function commit(action) {
   }
   const priorBoards = state.boards;
   const changes = {};
-  const next = reducer(state, action, changes);
+  const next = reducer(state, action, changes, desktopSettings.values);
   const oldBattle = state.battles.find(entry => entry.id === state.activeBattleId);
   const nextBattle = next.battles.find(entry => entry.id === oldBattle.id);
   const fired = ['combat:next', 'combatant:remove'].includes(action.type) && nextBattle.events !== oldBattle.events
@@ -260,7 +263,7 @@ function commit(action) {
   const board = state.boards.find(entry => entry.id === state.activeMapId);
   const after = next.boards.find(entry => entry.id === board.id);
   let undo = after && rememberMapAction(action, board, after);
-  if (action.type === 'token:move' && oldBattle.turn === action.payload.id) {
+  if (action.type === 'token:move-group' || action.type === 'token:move' && oldBattle.turn === action.payload.id) {
     const spent = (nextBattle.movementUsed ?? 0) - (oldBattle.movementUsed ?? 0);
     if (spent > 0) undo = { ...(undo ?? { field: 'tokens', changes: [] }),
       movement: { battleId: oldBattle.id, round: oldBattle.round, actorId: oldBattle.turn, spent } };
@@ -288,6 +291,7 @@ function commit(action) {
     mainWindow?.webContents.send('status', { scope: 'zone-events', zones: changes.zones.map(({ title, message }) => ({ title, message })) });
     for (const zone of changes.zones) if (zone.sound) soundToMaster({ id: zone.sound });
   }
+  if (changes.effect) soundToMaster({ ids: [changes.effect], category: 'effects' });
   if (action.type === 'scene:open') {
     const sound = state.scenes.find(scene => scene.id === action.payload.id)?.sound;
     if (sound) soundToMaster({ ambience: sound });
@@ -312,7 +316,7 @@ function commit(action) {
       if (added.length) soundToMaster({ ids: added.map(effect => effect.id), category: 'effects' });
     }
   }
-  return changes.tableId ? { ok: true, id: changes.tableId } : { ok: true };
+  return { ok: true, ...(changes.tableId && { id: changes.tableId }), ...(changes.blocked && { blocked: changes.blocked }) };
 }
 function handle(name, fn) {
   ipcMain.handle(name, async (event, payload) => {
@@ -818,9 +822,32 @@ function setupIPC() {
       mainFullscreen: event.sender === mainWindow?.webContents && mainWindow.isFullScreen(),
       conditionDefinitions: CONDITIONS, combatRoles: ROLES, referenceLinks: REFERENCE_LINKS,
       zoneSounds: playerSurface(event.sender) ? [] : zoneSounds,
+      desktop: playerSurface(event.sender) ? undefined : desktopSettings.values,
       reference: referenceState(), shortcuts, soundPreferences, activePads, soundpadPlaying, musicPosition, test: TEST, mac, theme: currentTheme,
       systemSetup: !TEST || process.env.DM_SCREEN_SYSTEM_SETUP_TEST === '1',
       welcomeAtStart: !TEST || process.env.DM_SCREEN_WELCOME_TEST === '1' };
+  });
+  handle('desktop-settings', (event, value) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('Открой настройки в ширме');
+    const patch = {};
+    for (const key of ['hideNewTokens', 'randomTokenFrames']) if (typeof value?.[key] === 'boolean') patch[key] = value[key];
+    if (startupModes.includes(value?.startMode)) patch.startMode = value.startMode;
+    if (musicModes.includes(value?.musicMode)) patch.musicMode = value.musicMode;
+    if ('bitrate' in (value ?? {})) patch.bitrate = mp3Bitrate(value.bitrate);
+    desktopSettings.save(patch);
+    if (patch.startMode) mainWindow.setFullScreen(patch.startMode === 'fullscreen');
+    sendAll('status', { scope: 'desktop-settings', preferences: desktopSettings.values });
+    return { ok: true, preferences: desktopSettings.values };
+  });
+  handle('choose-mp3-folder', async event => {
+    const chosen = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Папка для скачанных MP3', defaultPath: desktopSettings.values.musicFolder ?? app.getPath('music'),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (chosen.canceled || !chosen.filePaths[0]) return { canceled: true };
+    desktopSettings.save({ musicFolder: chosen.filePaths[0] });
+    sendAll('status', { scope: 'desktop-settings', preferences: desktopSettings.values });
+    return { ok: true, preferences: desktopSettings.values };
   });
   handle('player-link', async (event, { action, address }) => {
     if (event.sender !== mainWindow?.webContents) throw new Error('Ссылкой управляет мастер');
@@ -1188,11 +1215,22 @@ function setupIPC() {
     const movingActor = original && !original.hidden && activeView(state).mapCombatants.find(actor => actor.id === token.id);
     const valid = movingActor && Geometry.validCell(token, board.map) &&
       canMoveToken(board, original, token.col, token.row, token.waypoints, movingActor.tokenSize);
+    let tokens;
+    if (Array.isArray(preview.tokens)) {
+      const actors = new Map(activeView(state).mapCombatants.map(actor => [actor.id, actor]));
+      const visible = new Map(board.tokens.filter(entry => !entry.hidden).map(entry => [entry.combatantId, entry]));
+      tokens = preview.tokens.slice(0, board.tokens.length).flatMap(cell => {
+        const from = visible.get(cell?.id), actor = actors.get(cell?.id);
+        return from && actor && Geometry.validCell(cell, board.map) &&
+          canMoveToken(board, from, cell.col, cell.row, [], actor.tokenSize) ? [{ id: cell.id, col: cell.col, row: cell.row }] : [];
+      });
+    }
     const message = {
       scope: 'map-preview', mapId: state.activeMapId, camera: mapCameras.get(state.activeMapId) ?? null,
       blackout: playerBlackout,
       ...(ping && Number.isFinite(ping.x) && Number.isFinite(ping.y) ? { ping } : {}),
-      ...(Object.hasOwn(preview, 'token') ? { token: valid ? token : null } : {})
+      ...(Object.hasOwn(preview, 'token') ? { token: valid ? token : null } : {}),
+      ...(Object.hasOwn(preview, 'tokens') ? { tokens: tokens ?? null } : {})
     };
     for (const id of ['map', 'preview', 'lan']) windows.get(id)?.webContents.send('status', message);
   });
@@ -1287,37 +1325,71 @@ function reportMusic(phase, text, percent = null) {
   musicStatus = { scope: 'music', phase, text, percent };
   sendAll('status', musicStatus);
 }
-async function downloadMusic({ url, folder }) {
+async function downloadMusic({ url, folder, bitrate, musicMode }) {
   const videoId = youtubeVideoId(url);
   if (!videoId) throw new Error('Вставьте ссылку на отдельное видео YouTube');
   if (downloadProcess) throw new Error('Дождитесь завершения текущей загрузки');
   if (!state.music.folders.includes(folder)) folder = 'Общее';
   const source = 'https://www.youtube.com/watch?v=' + videoId;
-  const available = state.music.tracks.filter(track => {
-    if (youtubeVideoId(track.source) !== videoId || !assetPattern.test(track.asset)) return false;
-    const file = fs.statSync(path.join(assets, track.asset), { throwIfNoEntry: false });
-    return file?.isFile() && file.size > 0;
+  const campaignId = campaigns.index.active;
+  const quality = mp3Bitrate(bitrate ?? desktopSettings.values.bitrate);
+  const mode = musicModes.includes(musicMode) ? musicMode : desktopSettings.values.musicMode;
+  const directory = desktopSettings.values.musicFolder;
+  if (mode !== 'library' && (!directory || !(await fs.promises.stat(directory).catch(() => null))?.isDirectory())) {
+    throw new Error('Выбери доступную папку для MP3');
+  }
+  if (downloadProcess || campaignId !== campaigns.index.active || campaignBusy) throw new Error('Не удалось начать загрузку. Повтори действие.');
+  desktopSettings.save({ bitrate: quality, musicMode: mode });
+  sendAll('status', { scope: 'desktop-settings', preferences: desktopSettings.values });
+  const available = state.music.tracks.flatMap(track => {
+    if (youtubeVideoId(track.source) !== videoId || !assetPattern.test(track.asset)) return [];
+    const external = desktopSettings.track(campaignId, track.asset);
+    const file = external ?? path.join(assets, track.asset);
+    const info = fs.statSync(file, { throwIfNoEntry: false });
+    return info?.isFile() && info.size > 0 ? [{ ...track, file, external }] : [];
   });
-  const mp3 = available.find(track => /\.mp3$/i.test(track.asset));
-  const save = ({ asset, title, previousAsset }) => commit({
-    type: 'music:save-import',
-    payload: { asset, title: title || videoId, previousAsset, folder, source }
-  });
-  if (mp3) {
-    save(mp3);
+  const exact = available.find(track => track.bitrate === quality && /\.mp3$/i.test(track.asset));
+  const commitTrack = ({ asset, title, previousAsset }) => commit({ type: 'music:save-import',
+    payload: { asset, title: title || videoId, previousAsset, folder, source, bitrate: quality } });
+  if ((mode === 'library' && exact && !exact.external) ||
+      (mode === 'folder' && exact?.external && path.dirname(exact.external) === directory)) {
+    commitTrack(exact);
     reportMusic('done', 'MP3 уже сохранён на компьютере');
     return { ok: true };
   }
+  const save = async ({ asset, title, previousAsset }) => {
+    const record = { asset, title, previousAsset };
+    if (mode === 'library') return commitTrack(record);
+    const internal = path.join(assets, asset);
+    const output = path.join(directory, exportedName(title || videoId, asset));
+    await fs.promises.copyFile(internal, output, fs.constants.COPYFILE_EXCL).catch(() => {
+      throw new Error('Не удалось сохранить MP3 в выбранной папке');
+    });
+    let registered = false;
+    try {
+      if (mode === 'folder') {
+        desktopSettings.setTrack(campaignId, asset, output);
+        registered = true;
+        await fs.promises.unlink(internal);
+      }
+      return commitTrack(record);
+    } catch (error) {
+      if (registered) desktopSettings.setTrack(campaignId, asset, null);
+      await fs.promises.unlink(output).catch(() => {});
+      throw error;
+    }
+  };
   const tools = app.isPackaged ? path.join(process.resourcesPath, 'media') : path.join(__dirname, '..', '.tools', 'media');
-  const cached = available[0];
+  const cached = exact ? { ...exact, ready: true } : available.find(track => !/\.mp3$/i.test(track.asset));
   const { downloader, ffmpeg } = mediaTools(tools);
   if (!cached && !downloader) throw new Error('Не найден загрузчик YouTube');
-  if (!ffmpeg) {
+  if (!cached?.ready && !ffmpeg) {
     throw new Error(mac ? 'Для импорта с YouTube установите FFmpeg (brew install ffmpeg).'
       : process.platform === 'linux' ? 'Для импорта с YouTube установите пакет ffmpeg через менеджер пакетов.'
       : 'Не найден конвертер MP3');
   }
-  const job = beginMusicImport({ assets, downloader, ffmpeg, source, cached, nodePath: process.execPath, report: reportMusic, save });
+  const job = beginMusicImport({ assets, downloader, ffmpeg, source, cached, bitrate: quality,
+    nodePath: process.execPath, report: reportMusic, save });
   downloadProcess = job;
   try { return await job.done; }
   finally { downloadProcess = null; }
@@ -1369,7 +1441,8 @@ function setupUpdater() {
   }
 }
 app.whenReady().then(async () => {
-  campaigns = createCampaignStore(app.getPath('userData'));
+  desktopSettings = createDesktopSettings(app.getPath('userData'));
+  campaigns = createCampaignStore(app.getPath('userData'), desktopSettings.track);
   let opened;
   try { opened = campaigns.load(campaigns.index.active, true); }
   catch (error) {
@@ -1419,7 +1492,8 @@ app.whenReady().then(async () => {
       else if (u.pathname.startsWith('/assets/')) {
         const campaign = u.searchParams.get('campaign');
         if (campaign && campaign !== campaigns.index.active) return new Response('Not found', { status: 404 });
-        file = path.join(assets, assetName(decodeURIComponent(u.pathname.slice(8))));
+        const name = assetName(decodeURIComponent(u.pathname.slice(8)));
+        file = desktopSettings.track(campaigns.index.active, name) ?? path.join(assets, name);
         if (u.searchParams.get('thumb') === '1') {
           const bytes = await thumbnail(file);
           if (bytes) return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' } });
@@ -1437,7 +1511,7 @@ app.whenReady().then(async () => {
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
           'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
           'locations.js', 'locations.css', 'release-history.js', 'system-catalog.js', 'system-editor.js', 'random-tables.js',
-          'table-tools.js', 'systems.css', 'interface-10.css'];
+          'table-tools.js', 'systems.css', 'interface-10.css', 'rubikon.css', 'token-selection.js', 'tutorial.js'];
         if (!allowed.includes(relative)) return new Response('Not found', { status: 404 });
         file = path.join(__dirname, '..', 'ui', relative);
       }
@@ -1461,14 +1535,19 @@ app.whenReady().then(async () => {
     { label: 'Окно', submenu: [{ role: 'minimize' }, { role: 'close' }, { role: 'togglefullscreen' }] },
   ]) : null);
   setupIPC(); setupUpdater();
-  mainWindow = secureWindow({
-    title: 'Адвентурикон',
-    fullscreen: !TEST || process.env.DM_SCREEN_TEST_START_FULLSCREEN === '1'
-  });
+  const savedBounds = desktopSettings.values.bounds;
+  const displayBounds = savedBounds && screen.getDisplayMatching(savedBounds).workArea;
+  const usableBounds = displayBounds && savedBounds.x < displayBounds.x + displayBounds.width - 100 &&
+    savedBounds.y < displayBounds.y + displayBounds.height - 80 &&
+    savedBounds.x + savedBounds.width > displayBounds.x + 100 && savedBounds.y + savedBounds.height > displayBounds.y + 80;
+  mainWindow = secureWindow({ title: 'Адвентурикон', ...(usableBounds ? savedBounds : {}),
+    fullscreen: desktopSettings.values.startMode === 'fullscreen' || TEST && process.env.DM_SCREEN_TEST_START_FULLSCREEN === '1' });
   for (const [event, active] of [['enter-full-screen', true], ['leave-full-screen', false]]) {
     mainWindow.on(event, () => mainWindow.webContents.send('status', { scope: 'main-fullscreen', active }));
   }
   mainWindow.on('close', event => {
+    try { desktopSettings.save({ bounds: mainWindow.getNormalBounds() }); }
+    catch (error) { console.warn('Не удалось сохранить размер окна:', error.message); }
     if (!didFlushOnQuit && !quitting) {
       event.preventDefault();
       app.quit();

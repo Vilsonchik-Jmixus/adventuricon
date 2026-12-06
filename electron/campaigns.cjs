@@ -41,7 +41,7 @@ function encodeCampaign(state) {
   });
 }
 
-function createCampaignStore(root) {
+function createCampaignStore(root, externalTrack = () => undefined) {
   const indexFile = path.join(root, 'campaigns.json');
   const defaults = { active: mainId, profiles: [{ id: mainId, name: 'Первая кампания' }] };
   let index = defaults;
@@ -112,14 +112,22 @@ function createCampaignStore(root) {
       await fsp.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
       await fsp.mkdir(path.join(directory, 'assets'));
       const wanted = bundle && bundleMedia(bundle);
-      const media = (await fsp.readdir(source.assets, { withFileTypes: true }))
+      const media = new Map((await fsp.readdir(source.assets, { withFileTypes: true }))
         .filter(entry => entry.isFile() && assetPattern.test(entry.name) && (!wanted || wanted.has(entry.name)))
-        .map(entry => `assets/${entry.name}`);
-      for (const file of media) {
-        const from = path.join(source.directory, file), to = path.join(directory, file);
+        .map(entry => [`assets/${entry.name}`, path.join(source.assets, entry.name)]));
+      for (const track of state.music.tracks) {
+        if (wanted && !wanted.has(track.asset)) continue;
+        const file = externalTrack(index.active, track.asset);
+        if (file && !media.has(`assets/${track.asset}`)) {
+          if (!(await fsp.stat(file).catch(() => null))?.isFile()) throw new Error(`Не найден файл трека «${track.title}»`);
+          media.set(`assets/${track.asset}`, file);
+        }
+      }
+      for (const [file, from] of media) {
+        const to = path.join(directory, file);
         await fsp.link(from, to).catch(() => fsp.copyFile(from, to));
       }
-      await tar.create({ cwd: directory, gzip: true, file: output, portable: true, strict: true }, ['campaign.json', 'manifest.json', ...media]);
+      await tar.create({ cwd: directory, gzip: true, file: output, portable: true, strict: true }, ['campaign.json', 'manifest.json', ...media.keys()]);
       await fsp.rename(output, destination);
     } finally {
       await fsp.rm(output, { force: true });

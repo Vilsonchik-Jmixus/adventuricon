@@ -76,7 +76,7 @@ function killTree(child) {
   killer.once('close', code => { if (code !== 0 && child.exitCode === null) child.kill(); });
 }
 
-function beginMusicImport({ assets, downloader, ffmpeg, source, cached, nodePath, report, save }) {
+function beginMusicImport({ assets, downloader, ffmpeg, source, cached, nodePath, report, save, bitrate }) {
   const id = randomUUID(), asset = id + '.mp3';
   const output = path.join(assets, asset);
   let child, inactivity, reason, staging;
@@ -162,23 +162,23 @@ function beginMusicImport({ assets, downloader, ffmpeg, source, cached, nodePath
   const done = (async () => {
     let saved = false;
     try {
-      const { file, title } = cached ? { file: path.join(assets, cached.asset), title: cached.title } : await fetchTrack();
+      const { file, title } = cached ? { file: cached.file ?? path.join(assets, cached.asset), title: cached.title } : await fetchTrack();
       if (reason) throw new Error(reason);
-      if (file.endsWith('.mp3')) {
-        await fs.rename(file, output);
+      if ((cached?.ready || !bitrate) && file.endsWith('.mp3')) {
+        await fs.copyFile(file, output, constants.COPYFILE_EXCL);
       } else {
         report('loading', 'Конвертация в MP3…');
         const result = await run(ffmpeg, [
           '-hide_banner', '-loglevel', 'error', '-nostdin', '-progress', 'pipe:1',
           '-protocol_whitelist', 'file', '-i', file,
-          '-map', '0:a:0', '-c:a', 'libmp3lame', '-q:a', '3', '-n', output
+          '-map', '0:a:0', '-c:a', 'libmp3lame', ...(bitrate ? ['-b:a', `${bitrate}k`] : ['-q:a', '3']), '-n', output
         ], line => line.startsWith('out_time_us='), 'Конвертер перестал отвечать. Попробуйте ещё раз.');
         if (result.code !== 0) throw new Error('Не удалось преобразовать аудио в MP3');
       }
       if (reason) throw new Error(reason);
       if (!(await fs.stat(output)).size) throw new Error('Конвертер создал пустой MP3');
       if (reason) throw new Error(reason);
-      save({ asset, title, previousAsset: cached?.asset });
+      await save({ asset, title, previousAsset: cached?.ready ? undefined : cached?.asset });
       saved = true;
       report('done', 'MP3 добавлен в папку');
       return { ok: true };

@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="locations.css">
   <link rel="stylesheet" href="systems.css">
   <link rel="stylesheet" href="interface-10.css">
+  <link rel="stylesheet" href="rubikon.css">
 </head>
 <body>
   <header class="appbar">
@@ -248,11 +249,14 @@
         </div>
         <div class="map-gold-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <div id="player-art" hidden><img id="presented-image" alt=""><span id="player-scene-caption" hidden></span></div>
+        <div id="token-selection-box" aria-hidden="true" hidden></div>
         <aside id="token-tools-inline" class="token-tools-inline" hidden aria-label="Действия жетона">
+          <output id="selected-token-count" aria-label="Выбрано жетонов" hidden></output>
           <button type="button" data-token-quick="health" data-pixel-icon="heart" title="Изменить здоровье" aria-label="Изменить здоровье"></button>
           <button type="button" data-token-quick="conditions" data-pixel-icon="spark" title="Состояния" aria-label="Состояния"></button>
           <button type="button" data-token-quick="settings" data-pixel-icon="stairs" title="Высота и обзор" aria-label="Высота и обзор"></button>
           <button type="button" data-token-quick="visibility" data-pixel-icon="eye" title="Видимость для игроков" aria-label="Видимость для игроков"></button>
+          <button type="button" data-token-quick="reveal" data-pixel-icon="eye" title="Раскрыть выбранных" hidden>Раскрыть</button>
         </aside>
         </div><div id="placement-hint" role="status" hidden></div></div>
       <div id="map-condition-legend" class="condition-legend" aria-label="Обозначения состояний" hidden></div><div id="player-blackout" hidden></div><button class="resize-grip" title="Потяните для изменения размера"></button>
@@ -355,6 +359,10 @@
       <div class="dialog-heading"><h2 id="story-dialog-title" data-pixel-icon="scroll">Сюжетная заметка</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
       <label>Заголовок<input id="story-title" maxlength="120" placeholder="Например, встреча у моста" autofocus></label>
       <label>Реплики и заметки<textarea id="story-body" rows="8" maxlength="20000"></textarea></label>
+      <div class="form-row" id="story-style-fields">
+        <label>Цвет карточки<select id="story-note-color"></select></label>
+        <label>Значок<select id="story-note-icon"></select></label>
+      </div>
       <div class="portrait-tools" id="story-image-tools">
         <button id="choose-story-image" type="button" data-pixel-icon="image">Выбрать картинку</button>
         <button id="paste-story-image" type="button" data-pixel-icon="clipboard">Вставить <kbd data-paste-shortcut>Ctrl+V</kbd></button>
@@ -399,7 +407,8 @@
       </select></label>
       <label>Обзор в тумане <output id="actor-vision-label">30 фут.</output><input name="visionFeet" type="range" min="5" max="120" step="5" value="30"></label>
       <details id="token-frame-picker"><summary>Рамка токена · <strong id="token-frame-label"></strong></summary>
-        <input type="hidden" name="tokenFrame" value="gold">
+        <input type="hidden" name="tokenFrame" value="">
+        <button id="automatic-token-frame" type="button" class="small-button" data-pixel-icon="dice">Автоматически</button>
         <div id="token-frame-options" role="group" aria-label="Пиксельные рамки"></div>
       </details>
       <div class="scene-confirm editor-actions"><button id="editor-submit" type="submit" class="primary-button" data-pixel-icon="check">Добавить в трекер</button><button id="save-template-copy" type="button" class="quiet" hidden data-pixel-icon="folder">В заготовки</button></div>
@@ -421,6 +430,7 @@
         <img id="lan-qr" alt="QR-код ссылки для игроков" width="172" height="172" hidden>
       </fieldset>
       <label class="checkbox-label"><input id="toggle-player-health" type="checkbox"> Показывать ХП игроков и союзников</label>
+      <label class="checkbox-label"><input id="toggle-player-grid" type="checkbox"> Показывать сетку у игроков</label>
       <label>Карта на экране игроков<select id="player-fit"><option value="fill">Заполнить экран</option><option value="fit">Вписать без растягивания</option><option value="follow">Следовать за мастером</option></select></label>
       <label>Ориентация у игроков<select id="player-rotation"><option value="">Как у мастера</option><option value="0">0° · Исходная</option><option value="90">90° · Вправо</option><option value="180">180° · Перевёрнутая</option><option value="270">270° · Влево</option></select></label>
       <label class="checkbox-label"><input id="toggle-player-blackout" type="checkbox"> Затемнить экран игроков</label>
@@ -437,7 +447,14 @@
       <label>Форма сетки<select name="gridType"></select></label>
       <label class="checkbox-label" id="grid-even-field" hidden><input name="gridEven" type="checkbox"> Сдвиг чётных рядов или колонок</label>
       <div id="grid-preview" class="grid-preview" aria-hidden="true"><img alt="" decoding="async" hidden><div class="map-grid"></div><span class="grid-sample-token"></span></div>
-      <label class="checkbox-label"><input name="visible" type="checkbox">Показывать сетку</label>
+      <div class="form-row">
+        <label class="checkbox-label"><input name="visible" type="checkbox"> Сетка у мастера</label>
+        <label class="checkbox-label"><input name="playerGrid" type="checkbox"> Сетка у игроков</label>
+      </div>
+      <div class="form-row">
+        <label>Имена жетонов<select name="tokenNames"><option value="always">Всегда</option><option value="hover">При наведении у мастера</option><option value="off">Скрыть</option></select></label>
+        <label>Размер имён, пикс.<input name="tokenNameSize" type="number" min="9" max="26" value="12" required></label>
+      </div>
       <label>Размер клетки, пикс.<input name="grid" type="number" min="16" max="512"></label>
       <div class="form-row">
         <label>Сдвиг X<input name="offsetX" type="number" min="-512" max="512"></label>
@@ -527,6 +544,23 @@
       <button class="primary-button" type="submit" data-pixel-icon="check">Применить</button>
     </form>
   </dialog>
+  <dialog id="token-group-dialog" class="session-dialog" aria-labelledby="token-group-title">
+    <form id="token-group-form">
+      <div class="dialog-heading"><h2 id="token-group-title">Выбранные жетоны</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <div id="token-group-height" class="form-row">
+        <label>Высота<select name="heightMode"><option value="relative">Поднять или опустить</option><option value="absolute">Задать всем</option></select></label>
+        <label><span id="group-height-label">Высота</span><input name="elevation" type="number" step="any" value="5"></label>
+      </div>
+      <div id="token-group-effects">
+        <div class="form-row">
+          <label>Состояние<select name="effect"></select></label>
+          <label>Действие<select name="effectMode"><option value="add">Наложить</option><option value="remove">Снять</option></select></label>
+        </div>
+        <label>Раундов<input name="rounds" type="number" min="1" max="99" placeholder="До снятия"></label>
+      </div>
+      <button type="submit" class="primary-button" data-pixel-icon="check">Применить к выбранным</button>
+    </form>
+  </dialog>
   <dialog id="map-template-dialog" aria-labelledby="map-template-title">
     <form id="map-template-form">
       <div class="dialog-heading"><h2 id="map-template-title">Шаблон области</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
@@ -566,9 +600,13 @@
     <div class="welcome-content">
       <h2 id="welcome-title">Здравствуйте,<br>гейммастер!</h2>
       <p>Хорошей игры!</p>
+      <label class="welcome-window-choice">Режим запуска
+        <select id="welcome-window-mode"><option value="window">В окне</option><option value="fullscreen">На весь экран</option></select>
+      </label>
       <div class="welcome-actions">
         <button type="button" id="enter-screen" class="primary-button" data-close-dialog autofocus data-pixel-icon="turn">Открыть ширму</button>
         <button type="button" id="welcome-release-log" data-pixel-icon="release-log" aria-haspopup="dialog" aria-controls="release-log-dialog">Что нового</button>
+        <button type="button" id="welcome-tutorial" data-pixel-icon="book">Обучение</button>
         <button type="button" id="welcome-sound" class="quiet" aria-label="Джингл приветствия" aria-pressed="true" data-pixel-icon="music"><span id="welcome-sound-label" aria-hidden="true">Звук вкл.</span></button>
       </div>
     </div>
@@ -599,6 +637,7 @@
         </fieldset>
         <fieldset class="settings-section">
           <legend data-pixel-icon="lantern">Приветствие и подсказки</legend>
+          <label>Режим запуска<select id="startup-window-mode"><option value="window">В окне</option><option value="fullscreen">На весь экран</option></select></label>
           <div class="screen-options">
             <label><input type="checkbox" data-screen-option="welcome"> Приветствие при запуске</label>
             <label><input type="checkbox" data-screen-option="sound"> Джингл приветствия</label>
@@ -618,6 +657,16 @@
           <button id="open-site-settings" type="button" data-pixel-icon="web">Сайты</button>
           <button id="open-rules-settings" type="button" data-pixel-icon="book">Правила кампании</button>
           <button id="open-shortcuts" type="button" data-pixel-icon="keyboard">Горячие клавиши</button>
+          <button id="open-tutorial" type="button" data-pixel-icon="lantern">Обучение</button>
+        </fieldset>
+        <fieldset class="settings-section">
+          <legend data-pixel-icon="people">Жетоны на карте</legend>
+          <label class="checkbox-label"><input id="hide-new-tokens" type="checkbox"> Размещать новые жетоны скрытыми</label>
+          <label class="checkbox-label"><input id="random-token-frames" type="checkbox"> Выбирать случайные рамки</label>
+        </fieldset>
+        <fieldset class="settings-section settings-navigation">
+          <legend data-pixel-icon="music">Скачивание музыки</legend>
+          <button id="open-mp3-settings" type="button" data-pixel-icon="folder">Качество и папка MP3</button>
         </fieldset>
         <fieldset class="settings-section" id="sound-options">
           <legend data-pixel-icon="music">8-битные звуки</legend>
@@ -953,6 +1002,37 @@
     </div>
     <div id="sound-assignments"></div>
   </dialog>
+  <dialog id="tutorial-dialog" class="session-dialog" aria-labelledby="tutorial-title">
+    <div class="dialog-heading"><h2 id="tutorial-title" data-pixel-icon="lantern">Обучение</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+    <div class="tutorial-lessons">
+      <button type="button" data-lesson="start" data-pixel-icon="people">Первая сессия</button>
+      <button type="button" data-lesson="map" data-pixel-icon="map">Карта и игроки</button>
+      <button type="button" data-lesson="notes" data-pixel-icon="scroll">Заметки</button>
+    </div>
+  </dialog>
+  <div id="tutorial-guide" popover="manual" role="dialog" aria-labelledby="tutorial-step-title">
+    <div id="tutorial-outline" aria-hidden="true" hidden></div>
+    <div id="tutorial-arrow" aria-hidden="true" hidden></div>
+    <div id="tutorial-card">
+      <header><span id="tutorial-progress"></span><button type="button" id="tutorial-exit" class="icon-button" aria-label="Закрыть обучение" data-pixel-icon="close"></button></header>
+      <div aria-live="polite"><h2 id="tutorial-step-title"></h2><p id="tutorial-step-text"></p></div>
+      <footer><button type="button" id="tutorial-back">Назад</button><button type="button" id="tutorial-next" class="primary-button">Далее</button></footer>
+    </div>
+  </div>
+  <dialog id="mp3-dialog" class="session-dialog" aria-labelledby="mp3-title">
+    <form id="mp3-form">
+      <div class="dialog-heading"><h2 id="mp3-title" data-pixel-icon="music">MP3 с YouTube</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+      <label id="mp3-link-field">Ссылка на видео<input id="mp3-link" type="text" inputmode="url" required></label>
+      <label>Качество<select name="bitrate"><option value="128">128 кбит/с</option><option value="192">192 кбит/с</option><option value="320">320 кбит/с</option></select></label>
+      <label>Хранение<select name="musicMode"><option value="library">В библиотеке Адвентурикона</option><option value="folder">Играть из выбранной папки</option><option value="copy">Библиотека и копия в папке</option></select></label>
+      <div id="mp3-folder-settings" hidden>
+        <button type="button" id="mp3-choose-folder" data-pixel-icon="folder">Выбрать папку</button>
+        <p id="mp3-folder-path" class="dialog-hint" role="status"></p>
+      </div>
+      <p id="mp3-destination" class="dialog-hint"></p>
+      <button id="mp3-submit" type="submit" class="primary-button" data-pixel-icon="download">Скачать MP3</button>
+    </form>
+  </dialog>
   <div id="event-cell-picker" hidden>
     <span id="event-cell-count" role="status"></span>
     <button id="event-cell-done" type="button" data-pixel-icon="check">Готово</button>
@@ -983,6 +1063,8 @@
   <script src="table-tools.js"></script>
   <script src="campaign-setup.js"></script>
   <script src="map-workbench.js"></script>
+  <script src="token-selection.js"></script>
+  <script src="tutorial.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

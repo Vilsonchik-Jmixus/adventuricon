@@ -39,8 +39,8 @@ function effectsFor(actor, profile) {
   }));
 }
 function playerMapActors(actors, shareHealth) {
-  return actors.map(({ id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, visionFeet, initiative, sharedFields }) => ({
-    id, name, image, role, effects, tokenSize, tokenFrame, visionFeet, initiative,
+  return actors.map(({ id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, frameManual, visionFeet, initiative, sharedFields }) => ({
+    id, name, image, role, effects, tokenSize, tokenFrame, frameManual, visionFeet, initiative,
     ...(shareHealth && mayShareHp({ role }) ? { hp, maxHp, sharedFields } : {})
   }));
 }

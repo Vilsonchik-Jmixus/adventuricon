@@ -29,6 +29,7 @@ let app;
     await window.dm.dispatch('combatant:add', { role: 'enemy', name: 'Страж' });
     const id = (await window.dm.init()).state.combatants[0].id;
     await window.dm.dispatch('token:add', { id });
+    await window.dm.dispatch('token:visibility', { id, hidden: false });
     await window.dm.dispatch('token:move', { id, row: 2, col: 3 });
   }, image);
   const pending = app.waitForEvent('window');

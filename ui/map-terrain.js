@@ -169,7 +169,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     }
     const origins = state.tokens.filter(token => visionIds.has(token.combatantId)).map(token => {
       const id = token.combatantId, actor = visionActors.get(id);
-      const { col, row } = id === preview?.id ? preview : token;
+      const { col, row } = preview?.get(id) ?? token;
       return { id, col, row, size: TokenStyle.size(actor?.tokenSize), range: TokenStyle.vision(token.visionFeet ?? actor?.visionFeet) / 5 };
     });
     const { grid } = state.map;

@@ -11,6 +11,7 @@ const { version } = require('../package.json');
   try {
     const master = await app.firstWindow();
     await expect(master.locator('#version')).toHaveText(`v${version}`);
+    assert.equal((await master.evaluate(() => dm.desktopSettings({ hideNewTokens: false }))).ok, true);
     const dispatch = (type, payload) => master.evaluate(async ({ type, payload }) => {
       const response = await dm.dispatch(type, payload);
       if (!response.ok) throw new Error(response.error);

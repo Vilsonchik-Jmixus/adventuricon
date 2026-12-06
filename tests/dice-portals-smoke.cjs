@@ -9,6 +9,7 @@ const path = require('node:path');
   const app = await _electron.launch({ executablePath: executablePath || require('electron'), args: executablePath ? [] : [path.resolve('.')], env });
   try {
     const page = await app.firstWindow();
+    assert.equal((await page.evaluate(() => dm.desktopSettings({ hideNewTokens: false, randomTokenFrames: false }))).ok, true);
     await expect(page.locator('#version')).toHaveText(`v${require('../package.json').version}`);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

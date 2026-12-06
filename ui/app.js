@@ -9,12 +9,14 @@ const isPlayerMap = detachedPanel === 'map';
 let state, detached = [], currentFolder = 'Общее', expanded = null;
 let editingCombatant = null, editingContext, gridContext, playerSettingsContext, managedSlot;
 let toastTimer, textSubmit, draggingToken = false, animating = false, musicBusy = false, currentUpdate;
-let mapCamera = null, previewToken = null, pendingMapFrame = 0;
+let mapCamera = null, previewTokens = null, pendingMapFrame = 0;
 let previewFrameInfo, campaignId, campaignChoices, canUndoMap = false, rulerShortcut;
 let restoreMapCamera = false, cancelTokenDrag = null;
 let masterAutoFit = false, expandedMapMode = 'fill', boardLayout, boardProjection;
 let playerBlackout = false;
+let desktopPreferences;
 let selectedToken = null, placement = null, removal = null, editingTemplate = null;
+let selectedTokens = new Set();
 let tokenToolsOpen = false;
 let mapItemDraft = null, importedCharacter = null, readingCharacter = false;
 let cancelEventCells;
@@ -385,14 +387,16 @@ function renderMap() {
   world.style.width = `${boardLayout.width}px`;
   world.style.height = `${boardLayout.height}px`;
   world.style.setProperty('--token-orientation', `${-boardLayout.rotation}deg`);
-  MapGeometry.applyGrid(world, m, zoom);
+  MapGeometry.applyGrid(world, isPlayerMap && m.playerGrid !== undefined ? { ...m, visible: m.playerGrid } : m, zoom);
+  world.dataset.tokenNames = m.tokenNames ?? 'always';
+  world.style.setProperty('--token-name-size', (m.tokenNameSize ?? 12) + 'px');
   $('zoom-label').textContent = mode === 'follow' ? `${Math.round(zoom * 100)}%` : 'Авто';
   $('fit-map').setAttribute('aria-pressed', String(mode === 'fit'));
   syncMapTokenControls();
   $('player-settings').hidden = !!detachedPanel;
   $('undo-map').disabled = !canUndoMap;
   layoutMap();
-  mapScene.render(state, boardLayout, previewToken, campaignId);
+  mapScene.render(state, boardLayout, previewTokens, campaignId);
   portalTools?.render(zoom, mapScene.isEditing());
   if (!isPlayerMap) renderNotePins(zoom);
   renderMapTokens(zoom);
@@ -428,32 +432,39 @@ const tokenPositions = new WeakMap(), tokenMarkup = new WeakMap();
 function renderMapTokens(zoom) {
   if (draggingToken) return;
   const m = state.map;
-  if (selectedToken && !state.tokens.some(t => t.combatantId === selectedToken)) selectedToken = null;
+  if (selectedTokens.size) {
+    const placed = new Set(state.tokens.map(token => token.combatantId));
+    for (const id of selectedTokens) if (!placed.has(id)) selectedTokens.delete(id);
+    if (!selectedTokens.has(selectedToken)) selectedToken = selectedTokens.values().next().value ?? null;
+  }
   const focusedToken = document.activeElement?.dataset.token;
   const actors = mapActors();
   const geometry = MapGeometry.gridGeometry(m);
   const tokens = state.tokens.flatMap(t => {
     const c = actors.get(t.combatantId); if (!c) return [];
     const size = TokenStyle.size(c.tokenSize);
-    if (isPlayerMap && !mapScene.tokenVisible(t.combatantId === previewToken?.id ? previewToken : t, size)) return [];
-    const active = state.turn === c.id, selected = selectedToken === c.id;
+    const cell = previewTokens?.get(t.combatantId) ?? t;
+    if (isPlayerMap && !mapScene.tokenVisible(cell, size)) return [];
+    const active = state.turn === c.id, selected = selectedTokens.has(c.id), frame = TokenStyle.frameFor(c, t);
     const hidden = !!t.hidden, elevation = TokenStyle.elevation(t.elevation);
     const previous = tokenMarkup.get(c);
     if (previous?.active === active && previous.selected === selected && previous.hidden === hidden && previous.elevation === elevation &&
-        previous.campaignId === campaignId) return [{ id: c.id, html: previous.html, col: t.col, row: t.row }];
+        previous.frame === frame && previous.campaignId === campaignId) return [{ id: c.id, html: previous.html, col: cell.col, row: cell.row }];
     const hp = Number.isFinite(c.hp) ? `${c.hp}/${c.maxHp}` : '';
+    const hue = hp ? Math.round(122 * Math.max(0, Math.min(1, c.hp / Math.max(1, c.maxHp)))) : 0;
     const height = elevation ? `${elevation > 0 ? '+' : '−'}${mapDistance(Math.abs(elevation))}` : '';
     const shared = (c.sharedFields ?? []).filter(({ value }) => value !== '' && value != null)
       .map(({ label, value }) => label + ' ' + (typeof value === 'boolean' ? value ? '✓' : '—' : value));
     const details = [c.name, hp && `${hp} ${state.rules.health}`, height, ...shared, ...c.effects.map(effect => effect.name)].filter(Boolean).join(' · ');
-    const html = `<button class="token ${c.hp === 0 ? 'dead' : ''} ${state.turn === c.id ? 'active-turn' : ''} ${selectedToken === c.id ? 'selected-token' : ''}" data-token="${c.id}" data-size="${size}" title="${escapeHTML(details + (t.hidden ? ' · Скрыт от игроков' : ''))}" aria-label="${escapeHTML(c.name)}">
-      <span class="token-face">${avatar(c, 'token-body')}${frameMarkup(c.tokenFrame)}${t.hidden ? '<span class="token-secret" data-pixel-icon="eye" aria-label="Скрыт от игроков"></span>' : ''}${hp ? `<span class="token-hp">${hp}</span>` : ''}
+    const html = `<button class="token ${c.hp === 0 ? 'dead' : ''} ${active ? 'active-turn' : ''} ${selected ? 'selected-token' : ''}" data-token="${c.id}" data-size="${size}" title="${escapeHTML(details + (t.hidden ? ' · Скрыт от игроков' : '') + (isPlayerMap ? '' : ' · Пробел открывает действия'))}" aria-label="${escapeHTML(c.name)}">
+      <span class="token-face">${avatar(c, 'token-body')}${frameMarkup(frame)}${t.hidden ? '<span class="token-secret" data-pixel-icon="eye" aria-label="Скрыт от игроков"></span>' : ''}
+      <span class="token-caption">${hp ? `<span class="token-hp" style="--hp-hue:${hue}"><i class="token-health-crystal" aria-hidden="true"></i>${hp}</span>` : ''}<span class="token-name">${escapeHTML(c.name)}</span></span>
       ${height ? `<span class="token-elevation">${escapeHTML(height)}</span>` : ''}
       ${isPlayerMap && shared.length ? `<span class="token-public-fields" title="${escapeHTML(shared.join(' · '))}">${escapeHTML(shared.slice(0, 3).join(' · '))}</span>` : ''}
       ${c.effects.length ? `<span class="token-conditions">${conditionChips(c, true)}</span>` : ''}</span>
     </button>`;
-    tokenMarkup.set(c, { active, selected, hidden, elevation, campaignId, html });
-    return [{ id: c.id, html, col: t.col, row: t.row }];
+    tokenMarkup.set(c, { active, selected, hidden, elevation, frame, campaignId, html });
+    return [{ id: c.id, html, col: cell.col, row: cell.row }];
   });
   const tokenLayer = $('map-tokens');
   renderCards(tokenLayer, tokens, 'token');
@@ -663,7 +674,7 @@ const sentRemoteBounds = new WeakMap();
 function syncRemoteBounds() {
   if (isPlayerMap) return;
   const modal = !!document.querySelector('dialog[open]');
-  const overlays = [...document.querySelectorAll('#dice-menu:popover-open, #scene-presentation:popover-open')]
+  const overlays = [...document.querySelectorAll('#dice-menu:popover-open, #scene-presentation:popover-open, #tutorial-guide:popover-open #tutorial-card')]
     .map(element => element.getBoundingClientRect());
   document.querySelectorAll('[data-remote-surface]').forEach(el => {
     const failed = reference.pages[el.dataset.remoteSurface]?.failed;
@@ -1362,10 +1373,12 @@ $('combat-list').addEventListener('dragstart', event => {
 
 function setTokenFrame(id) {
   const [key, name] = TokenStyle.frame(id);
-  $('combatant-form').elements.tokenFrame.value = key;
-  $('token-frame-label').textContent = name;
-  for (const button of $('token-frame-options').children) button.setAttribute('aria-pressed', String(button.dataset.frame === key));
+  $('combatant-form').elements.tokenFrame.value = id ? key : '';
+  $('token-frame-label').textContent = id ? name : 'Автоматически';
+  $('automatic-token-frame').setAttribute('aria-pressed', String(!id));
+  for (const button of $('token-frame-options').children) button.setAttribute('aria-pressed', String(Boolean(id) && button.dataset.frame === key));
 }
+$('automatic-token-frame').onclick = () => setTokenFrame(null);
 $('token-frame-options').innerHTML = TokenStyle.frames.map(([id, name]) =>
   `<button type="button" data-frame="${id}" title="${name}" aria-label="${name}">${frameMarkup(id)}</button>`).join('');
 $('token-frame-options').onclick = event => {
@@ -1386,7 +1399,7 @@ function openCombatantEditor(combatant, template = false, imported = null) {
   $('max-resource-label').textContent = 'Максимум · ' + resource;
   form.elements.resource.value = combatant?.resource ?? '';
   form.elements.maxResource.value = combatant?.maxResource ?? '';
-  setTokenFrame(combatant?.tokenFrame);
+  setTokenFrame(combatant && TokenStyle.manualFrame(combatant) ? combatant.tokenFrame : null);
   $('token-frame-picker').open = false;
   importedCharacter = imported;
   editingCombatant = template ? null : combatant?.id ?? null;
@@ -1642,7 +1655,8 @@ $('map-tokens').addEventListener('contextmenu', event => {
   const token = event.target.closest('[data-token]');
   if (isPlayerMap || !token) return;
   event.preventDefault();
-  openTokenMenu(token.dataset.token);
+  if (selectedTokens.size > 1 && selectedTokens.has(token.dataset.token)) openTokenGroup('settings');
+  else openTokenMenu(token.dataset.token);
 });
 $('token-toggle-visibility').onclick = async () => {
   const { id, hidden, context } = tokenMenu;
@@ -1671,14 +1685,18 @@ $('map-settings').onclick = () => {
   form.elements.gridType.value = state.map.gridType ?? 'square';
   form.elements.gridEven.checked = state.map.gridEven === true;
   form.elements.visible.checked = state.map.visible;
+  form.elements.playerGrid.checked = state.map.playerGrid ?? state.map.visible;
+  form.elements.tokenNames.value = state.map.tokenNames ?? 'always';
+  form.elements.tokenNameSize.value = state.map.tokenNameSize ?? 12;
   renderGridPreview();
   openDialog('grid-dialog');
 };
 function readGridSettings(form) {
-  const { grid, offsetX, offsetY, opacity, color, visible, diagonals, gridType, gridEven } = form.elements;
+  const { grid, offsetX, offsetY, opacity, color, visible, playerGrid, diagonals, gridType, gridEven, tokenNames, tokenNameSize } = form.elements;
   return { grid: Number(grid.value), offsetX: Number(offsetX.value), offsetY: Number(offsetY.value),
     opacity: Number(opacity.value), color: color.value, visible: visible.checked, diagonals: diagonals.value,
-    gridType: gridType.value, gridEven: gridEven.checked };
+    gridType: gridType.value, gridEven: gridEven.checked, playerGrid: playerGrid.checked,
+    tokenNames: tokenNames.value, tokenNameSize: tokenNameSize.valueAsNumber };
 }
 const gridForm = $('grid-form');
 gridForm.elements.gridType.replaceChildren(...Object.entries(MapGeometry.gridTypes).map(([id, title]) => new Option(title, id)));
@@ -1873,9 +1891,13 @@ $('map-item-form').onsubmit = async event => {
 };
 
 function pickToken(id, showTools = true) {
-  selectedToken = id;
-  tokenToolsOpen = Boolean(id && showTools);
-  for (const token of $('map-tokens').children) token.classList.toggle('selected-token', token.dataset.token === id);
+  selectTokens(id ? [id] : [], id, showTools);
+}
+function selectTokens(ids, anchor = ids[0] ?? null, showTools = true) {
+  selectedTokens = new Set(ids);
+  selectedToken = anchor;
+  tokenToolsOpen = Boolean(anchor && showTools);
+  for (const token of $('map-tokens').children) token.classList.toggle('selected-token', selectedTokens.has(token.dataset.token));
   positionTokenTools();
 }
 function selectedMapToken() {
@@ -1887,8 +1909,9 @@ function toggleTokenTools(target) {
   const token = target ?? selectedMapToken();
   if (!token) return false;
   const id = token.dataset.token;
-  const show = id !== selectedToken || !tokenToolsOpen || $('token-tools-inline').hidden;
-  pickToken(id, show);
+  const inGroup = selectedTokens.has(id);
+  const show = !inGroup || !tokenToolsOpen || $('token-tools-inline').hidden;
+  selectTokens(inGroup ? selectedTokens : [id], id, show);
   token.focus({ preventScroll: true });
   return true;
 }
@@ -1899,32 +1922,100 @@ function positionTokenTools() {
   const view = viewport.getBoundingClientRect(), box = token.getBoundingClientRect();
   if (box.right <= view.left || box.left >= view.right || box.bottom <= view.top || box.top >= view.bottom) { tools.hidden = true; return; }
   tools.hidden = false;
+  const group = selectedTokens.size > 1, active = state.combatants.some(actor => actor.id === selectedToken);
+  const count = $('selected-token-count');
+  count.hidden = !group;
+  count.value = String(selectedTokens.size);
+  const health = tools.querySelector('[data-token-quick="health"]');
+  health.hidden = group;
+  health.disabled = !active;
+  tools.querySelector('[data-token-quick="conditions"]').disabled = !group && !active;
+  const hidden = state.tokens.filter(token => selectedTokens.has(token.combatantId) && token.hidden).length;
+  const reveal = tools.querySelector('[data-token-quick="reveal"]');
+  reveal.hidden = !group || !hidden;
+  const visibility = tools.querySelector('[data-token-quick="visibility"]');
+  visibility.hidden = group && hidden === selectedTokens.size;
+  visibility.title = group ? 'Скрыть выбранных от игроков' : hidden ? 'Показать игрокам' : 'Скрыть от игроков';
+  visibility.setAttribute('aria-label', visibility.title);
   const width = tools.offsetWidth, height = tools.offsetHeight;
   const left = Math.max(view.left + 3, Math.min(view.right - width - 3, box.left + (box.width - width) / 2));
   const top = box.top - height >= view.top ? box.top - height : Math.min(view.bottom - height, box.bottom);
   tools.style.left = left + 'px';
   tools.style.top = top + 'px';
-  const active = state.combatants.some(actor => actor.id === selectedToken);
-  tools.querySelector('[data-token-quick="health"]').disabled = !active;
-  tools.querySelector('[data-token-quick="conditions"]').disabled = !active;
 }
 $('token-tools-inline').onclick = event => {
   const action = event.target.closest('button')?.dataset.tokenQuick;
+  if (event.target.closest('button')?.disabled) return;
   const actor = state.combatants.find(actor => actor.id === selectedToken);
   const token = state.tokens.find(token => token.combatantId === selectedToken);
   if (!token) return;
+  if (selectedTokens.size > 1) {
+    if (action === 'settings' || action === 'conditions') openTokenGroup(action);
+    else if (action === 'visibility' || action === 'reveal') dispatch('token:visibility', { ids: [...selectedTokens], hidden: action === 'visibility' });
+    return;
+  }
   if (action === 'health' && actor) openCombatantEditor(actor);
   if (action === 'conditions' && actor) openConditions(actor.id);
   if (action === 'settings') openTokenMenu(token.combatantId);
   if (action === 'visibility') dispatch('token:visibility', { id: token.combatantId, hidden: !token.hidden });
 };
+function tokenSelectionReady() {
+  return Boolean(boardProjection && !draggingToken && !placement && !mapScene.isEditing() && !mapTools?.active() &&
+    !cancelEventCells && !viewport.classList.contains('editing-map-zones') && !document.querySelector('dialog[open]'));
+}
+const tokenSelection = isPlayerMap ? null : (() => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'select-token-group';
+  button.textContent = 'Выделить';
+  button.title = 'Выделить жетоны рамкой · Alt + перетаскивание';
+  button.dataset.pixelIcon = 'cursor';
+  button.setAttribute('aria-pressed', 'false');
+  $('map-workbench').before(button);
+  return createTokenSelection({ viewport, button, box: $('token-selection-box'), canStart: tokenSelectionReady,
+    select: ids => selectTokens(ids) });
+})();
+const groupForm = $('token-group-form');
+let groupEdit;
+function openTokenGroup(action) {
+  groupEdit = { action, ids: [...selectedTokens], context: currentContext() };
+  groupForm.reset();
+  const effects = action === 'conditions', fields = groupForm.elements;
+  $('token-group-title').textContent = (effects ? 'Состояния' : 'Высота') + ' · ' + groupEdit.ids.length;
+  $('token-group-height').hidden = effects;
+  $('token-group-effects').hidden = !effects;
+  $('group-height-label').textContent = state.rules.unit;
+  fields.elevation.disabled = effects;
+  fields.elevation.required = !effects;
+  fields.elevation.value = RulesProfile.amount(5, state.rules);
+  fields.effect.replaceChildren(...(state.rules.dnd ? conditionDefinitions.filter(effect => effect.id !== 'exhaustion') : state.rules.conditions)
+    .map(effect => new Option(effect.name, effect.id)));
+  fields.effect.required = effects;
+  fields.effect.disabled = !effects;
+  fields.rounds.disabled = !effects;
+  openDialog('token-group-dialog');
+}
+groupForm.elements.effectMode.onchange = event => { groupForm.elements.rounds.disabled = event.target.value === 'remove'; };
+groupForm.onsubmit = async event => {
+  event.preventDefault();
+  const { action, ids, context } = groupEdit;
+  const fields = groupForm.elements;
+  const response = action === 'conditions'
+    ? await dispatch('token:effect', { ids, effect: fields.effect.value, mode: fields.effectMode.value, rounds: fields.rounds.valueAsNumber }, context)
+    : await dispatch('token:settings', { ids, elevation: RulesProfile.fromDisplay(fields.elevation.valueAsNumber, state.rules), heightMode: fields.heightMode.value }, context);
+  if (response?.ok && $('token-group-dialog').open) closeDialog($('token-group-dialog'));
+};
+const tutorial = detachedPanel ? null : createTutorial({
+  openDialog, closeDialog, refreshRemote: syncRemoteBounds, showNotes: () => selectCharacters('notes'),
+  useWorkspace: () => expanded ? expandPanel(expanded, { animate: false }) : undefined,
+});
 viewport.closest('.map-view').addEventListener('auxclick', event => {
   if ((event.button !== 3 && event.button !== 4) || event.pointerType === 'touch' ||
       document.querySelector('dialog[open]')) return;
   if (toggleTokenTools(event.target.closest('[data-token]'))) event.preventDefault();
 });
 function setPlacement(value) {
-  if (value) mapTools?.close();
+  if (value) { mapTools?.close(); tokenSelection?.close(); }
   placement = value;
   const hint = $('placement-hint');
   hint.hidden = !placement;
@@ -2118,9 +2209,11 @@ function paintPlayerMap() {
   const zoom = mapDrawingZoom();
   if (!boardProjection) layoutMap();
   if (mapMode() === 'follow' && mapCamera) centerMapCamera(mapCamera);
-  if (!previewToken) return;
-  const token = [...$('map-tokens').children].find(button => button.dataset.token === previewToken.id);
-  if (token) positionToken(token, state.map, previewToken.col, previewToken.row, zoom);
+  if (!previewTokens) return;
+  for (const token of $('map-tokens').children) {
+    const position = previewTokens.get(token.dataset.token);
+    if (position) positionToken(token, state.map, position.col, position.row, zoom);
+  }
 }
 function resizePreview() {
   if (!isPreview) return;
@@ -2284,6 +2377,7 @@ function showMapPing({ x, y }) {
 $('player-settings').onclick = () => {
   playerSettingsContext = currentContext();
   $('toggle-player-health').checked = state.map.playerHealth !== false;
+  $('toggle-player-grid').checked = state.map.playerGrid ?? state.map.visible;
   $('toggle-player-blackout').checked = playerBlackout;
   $('player-fit').value = state.map.playerFit ?? 'fill';
   $('player-rotation').value = state.map.playerRotation ?? '';
@@ -2319,6 +2413,7 @@ async function updatePlayerLink(action) {
 }
 for (const action of ['start', 'stop', 'copy']) $(`lan-${action}`).onclick = () => updatePlayerLink(action);
 $('toggle-player-health').onchange = e => dispatch('map:settings', { playerHealth: e.target.checked }, playerSettingsContext);
+$('toggle-player-grid').onchange = e => dispatch('map:settings', { playerGrid: e.target.checked }, playerSettingsContext);
 $('player-fit').onchange = e => dispatch('map:settings', { playerFit: e.target.value }, playerSettingsContext);
 $('player-rotation').onchange = async e => {
   const value = e.target.value;
@@ -2462,7 +2557,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (onMap && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
-    if (e.key === 'Backspace' && selectedToken && !draggingToken && !mapScene.isEditing()) {
+    if (e.key === 'Backspace' && selectedToken && selectedTokens.size === 1 && !draggingToken && !mapScene.isEditing()) {
       e.preventDefault();
       dispatch('token:remove', { id: selectedToken });
       return;
@@ -2471,12 +2566,20 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && !modal) {
     if ($('dice-menu').matches(':popover-open')) return;
+    if (tutorial?.stop()) { e.preventDefault(); return; }
     if (cancelEventCells) { e.preventDefault(); cancelEventCells(); return; }
     if (cancelTokenDrag) { e.preventDefault(); cancelTokenDrag(); return; }
     if (mapWorkbench?.closeGroup(true) || mapWorkbench?.closeZone()) { e.preventDefault(); return; }
     if (mapTools?.close()) { e.preventDefault(); return; }
     if (placement) { e.preventDefault(); setPlacement(null); return; }
     if (mapScene.hideEditor()) { e.preventDefault(); return; }
+    if (e.target.closest('.map-view') && (selectedTokens.size > 1 || tokenSelection?.close())) {
+      e.preventDefault();
+      tokenSelection?.close();
+      pickToken(null);
+      viewport.focus({ preventScroll: true });
+      return;
+    }
     if (e.target.closest('.map-view') && !$('token-tools-inline').hidden) {
       e.preventDefault();
       pickToken(selectedToken, false);
@@ -2505,7 +2608,7 @@ $('map-tokens').addEventListener('dblclick', e => {
   if (token && !isPlayerMap && !placement && !mapScene.isEditing()) askRemoveToken(token.dataset.token);
 });
 $('map-tokens').addEventListener('focusin', e => {
-  if (!isPlayerMap && e.target.dataset.token && e.target.dataset.token !== selectedToken) pickToken(e.target.dataset.token);
+  if (!isPlayerMap && e.target.dataset.token && !selectedTokens.has(e.target.dataset.token)) pickToken(e.target.dataset.token);
 });
 function drawMovementRuler(map, cells, blocked, size, budget) {
   const layer = $('movement-ruler');
@@ -2539,6 +2642,7 @@ $('map-tokens').addEventListener('pointerdown', e => {
   const id = token.dataset.token, m = { ...state.map }, z = mapDrawingZoom();
   const original = state.tokens.find(t => t.combatantId === id);
   if (!original) return;
+  if (selectedTokens.size > 1 && selectedTokens.has(id)) return dragTokenGroup(e, token, original, m, z);
   draggingToken = true;
   token.focus({ preventScroll: true });
   pickToken(id);
@@ -2569,7 +2673,7 @@ $('map-tokens').addEventListener('pointerdown', e => {
     drawMovementRuler(m, [original, ...waypoints, position], blocked, size, budget);
     positionToken(token, m, position.col, position.row, z);
     const preview = { id, ...position, waypoints };
-    if (previewsFog) mapScene.previewFog(state, boardLayout, preview);
+    if (previewsFog) mapScene.previewFog(state, boardLayout, new Map([[id, preview]]));
     if (mirrors() && !original.hidden) mirrorMap({ token: preview }, context.expectedMapId);
   };
   const moveNow = event => {
@@ -2630,12 +2734,124 @@ $('map-tokens').addEventListener('pointerdown', e => {
   token.addEventListener('pointercancel', cancel, options);
   token.addEventListener('lostpointercapture', cancel, options);
 });
+function dragTokenGroup(event, anchor, origin, map, zoom) {
+  const id = anchor.dataset.token, ids = new Set(selectedTokens);
+  const actors = mapActors();
+  const tokens = state.tokens.map(token => ({ ...token, size: TokenStyle.size(actors.get(token.combatantId)?.tokenSize) }));
+  const nodes = new Map([...$('map-tokens').children].filter(token => ids.has(token.dataset.token))
+    .map(token => [token.dataset.token, token]));
+  const pointer = event.pointerId, context = currentContext();
+  const grab = mapPointAt(event.clientX, event.clientY), source = MapGeometry.cellCenter(map, origin.col, origin.row);
+  const originOfSight = state.fog.enabled && state.visionOrigins.some(id => ids.has(id));
+  const listeners = new AbortController(), options = { signal: listeners.signal };
+  let destination = origin, positions = [], pending, frame = 0;
+  const mirrors = () => detached.some(panel => panel === 'map' || panel === 'preview' || panel === 'lan');
+  draggingToken = true;
+  anchor.focus({ preventScroll: true });
+  selectTokens(ids, id, true);
+  event.preventDefault();
+  anchor.setPointerCapture(pointer);
+  for (const node of nodes.values()) node.classList.add('dragging');
+  function flush() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    if (!pending) return;
+    const point = mapPointAt(pending.clientX, pending.clientY);
+    pending = null;
+    const next = MapGeometry.cellAt(map, source.x + (point.x - grab.x) / zoom, source.y + (point.y - grab.y) / zoom);
+    if (next.col === destination.col && next.row === destination.row) return;
+    destination = next;
+    positions = MapGeometry.groupMove(map, MapGeometry.blockingWalls(state.terrain), tokens, ids, id, destination);
+    const preview = new Map(positions.map(cell => [cell.id, cell]));
+    for (const original of tokens) {
+      const node = nodes.get(original.combatantId);
+      if (!node) continue;
+      const cell = preview.get(original.combatantId) ?? original;
+      positionToken(node, map, cell.col, cell.row, zoom);
+      node.classList.toggle('movement-blocked', cell.blocked === true);
+    }
+    const cell = preview.get(id) ?? origin;
+    drawMovementRuler(map, [origin, cell], !!cell.blocked, TokenStyle.size(actors.get(id)?.tokenSize), null);
+    if (originOfSight) mapScene.previewFog(state, boardLayout, preview);
+    if (mirrors()) mirrorMap({ tokens: positions }, context.expectedMapId);
+  }
+  async function finish(commit) {
+    if (commit) flush();
+    else if (frame) cancelAnimationFrame(frame);
+    listeners.abort();
+    if (anchor.hasPointerCapture(pointer)) anchor.releasePointerCapture(pointer);
+    draggingToken = false;
+    cancelTokenDrag = null;
+    for (const node of nodes.values()) node.classList.remove('dragging', 'movement-blocked');
+    $('movement-ruler').hidden = true;
+    if (commit && positions.length) {
+      const response = await dispatch('token:move-group', { ids: [...ids], anchor: id, col: destination.col, row: destination.row }, context);
+      if (response?.blocked) toast(`У преграды остановились: ${response.blocked}`);
+      if (!response?.ok) renderMap();
+    } else renderMap();
+    if (mirrors()) mirrorMap({ tokens: null }, context.expectedMapId);
+    positionTokenTools();
+  }
+  cancelTokenDrag = () => finish(false);
+  anchor.addEventListener('pointermove', event => {
+    if (event.pointerId === pointer) { pending = event; if (!frame) frame = requestAnimationFrame(flush); }
+  }, options);
+  anchor.addEventListener('pointerup', event => { if (event.pointerId === pointer) { pending = event; finish(true); } }, options);
+  anchor.addEventListener('pointercancel', cancelTokenDrag, options);
+  anchor.addEventListener('lostpointercapture', cancelTokenDrag, options);
+}
 $('import-audio').onclick = async () => { const r = await result(api.importFile('audio')); if (r?.asset) dispatch('music:add', { title: r.title, asset: r.asset, folder: currentFolder }); };
 $('add-folder').onclick = () => askText('Новая папка', 'Название папки', '', async name => { await dispatch('music:folder', { name }); currentFolder = name; renderMusic(); });
-$('import-youtube').onclick = () => {
-  if (musicBusy) return toast('Трек уже загружается');
-  askText('MP3 с YouTube', 'Ссылка на видео', `MP3 появится в папке «${currentFolder}».`,
-    url => result(api.downloadMusic(url, currentFolder)), 'Скачать MP3');
+const mp3Form = $('mp3-form'), mp3Link = $('mp3-link');
+function syncDesktopSettings(preferences) {
+  if (!preferences) return;
+  desktopPreferences = preferences;
+  for (const id of ['welcome-window-mode', 'startup-window-mode']) $(id).value = preferences.startMode;
+  $('hide-new-tokens').checked = preferences.hideNewTokens;
+  $('random-token-frames').checked = preferences.randomTokenFrames;
+  $('mp3-folder-path').textContent = preferences.musicFolder || 'Папка ещё не выбрана.';
+}
+for (const id of ['welcome-window-mode', 'startup-window-mode']) {
+  $(id).onchange = async event => syncDesktopSettings((await result(api.desktopSettings({ startMode: event.target.value })))?.preferences ?? desktopPreferences);
+}
+for (const [id, key] of [['hide-new-tokens', 'hideNewTokens'], ['random-token-frames', 'randomTokenFrames']]) {
+  $(id).onchange = async event => syncDesktopSettings((await result(api.desktopSettings({ [key]: event.target.checked })))?.preferences ?? desktopPreferences);
+}
+function openMp3(download) {
+  if (download && musicBusy) return toast('Трек уже загружается');
+  mp3Form.reset();
+  mp3Link.disabled = !download;
+  $('mp3-link-field').hidden = !download;
+  $('mp3-title').textContent = download ? 'MP3 с YouTube' : 'Качество и папка MP3';
+  $('mp3-submit').textContent = download ? 'Скачать MP3' : 'Сохранить';
+  $('mp3-destination').textContent = download ? `В Адвентуриконе трек появится в категории «${currentFolder}».` : '';
+  $('mp3-destination').hidden = !download;
+  mp3Form.elements.bitrate.value = desktopPreferences.bitrate;
+  mp3Form.elements.musicMode.value = desktopPreferences.musicMode;
+  mp3Form.elements.musicMode.onchange();
+  openDialog('mp3-dialog');
+  if (download) mp3Link.focus();
+}
+mp3Form.elements.musicMode.onchange = () => {
+  $('mp3-folder-settings').hidden = mp3Form.elements.musicMode.value === 'library';
+};
+$('mp3-choose-folder').onclick = async () => syncDesktopSettings((await result(api.chooseMp3Folder()))?.preferences);
+$('open-mp3-settings').onclick = () => { closeDialog($('screen-settings-dialog')); openMp3(false); };
+$('import-youtube').onclick = () => openMp3(true);
+mp3Form.onsubmit = async event => {
+  event.preventDefault();
+  const options = { bitrate: Number(mp3Form.elements.bitrate.value), musicMode: mp3Form.elements.musicMode.value };
+  if (!mp3Link.disabled && options.musicMode !== 'library' && !desktopPreferences.musicFolder) return toast('Выбери папку для MP3');
+  if (!mp3Link.disabled) {
+    closeDialog($('mp3-dialog'));
+    return result(api.downloadMusic(mp3Link.value.trim(), currentFolder, options));
+  }
+  const response = await result(api.desktopSettings(options));
+  if (response?.ok) {
+    syncDesktopSettings(response.preferences);
+    closeDialog($('mp3-dialog'));
+    openDialog('screen-settings-dialog');
+  }
 };
 $('cancel-music').onclick = () => result(api.cancelMusic());
 $('text-form').onsubmit = e => { e.preventDefault(); const value = $('text-dialog-input').value.trim(); if (value) { const cb = textSubmit; closeDialog($('text-dialog')); Promise.resolve(cb(value)).catch(err => toast(err.message)); } };
@@ -2735,6 +2951,7 @@ api.onStatus(status => {
   }
   if (status.scope === 'update') { updateUI(status); if (['available', 'downloaded', 'error', 'latest'].includes(status.phase)) toast(status.text); }
   else if (status.scope === 'appearance-theme') renderTheme(status.theme);
+  else if (status.scope === 'desktop-settings') syncDesktopSettings(status.preferences);
   else if (status.scope === 'main-fullscreen') renderMainFullscreen(status.active);
   else if (status.scope === 'player-frame' && isPreview) {
     previewFrameInfo = status.frame;
@@ -2782,11 +2999,11 @@ api.onStatus(status => {
     mapCamera = status.camera;
     playerBlackout = status.blackout;
     $('player-blackout').hidden = !playerBlackout;
-    if (Object.hasOwn(status, 'token')) {
-      previewToken = status.token;
-      if (previewToken && !state.fog.enabled) paintPlayerMap();
-      else if (boardLayout) {
-        mapScene.previewFog(state, boardLayout, previewToken);
+    if (Object.hasOwn(status, 'token') || Object.hasOwn(status, 'tokens')) {
+      const tokens = status.tokens ?? (status.token ? [status.token] : []);
+      previewTokens = tokens.length ? new Map(tokens.map(token => [token.id, token])) : null;
+      if (boardLayout) {
+        if (state.fog.enabled) mapScene.previewFog(state, boardLayout, previewTokens);
         renderMapTokens(boardLayout.zoom);
         paintPlayerMap();
       }
@@ -2848,17 +3065,18 @@ function readWindowState(value) {
   if (switched) {
     mapTools?.close();
     mapTemplates.select(null);
-    for (const id of ['grid-dialog', 'map-portal-editor', 'map-portal-travel', 'token-actions-dialog', 'map-template-dialog', 'remove-map-pin-dialog']) {
+    tokenSelection?.close();
+    for (const id of ['grid-dialog', 'map-portal-editor', 'map-portal-travel', 'token-actions-dialog', 'token-group-dialog', 'map-template-dialog', 'remove-map-pin-dialog']) {
       if ($(id).open) closeDialog($(id));
     }
   }
   if (switched || state?.activeBattleId !== value.state.activeBattleId) setPlacement(null);
-  if (switched) { selectedToken = null; tokenToolsOpen = false; }
+  if (switched) selectTokens([]);
   if (switched || rotated) {
     cancelTokenDrag?.();
     cancelAnimationFrame(pendingMapFrame);
     pendingMapFrame = 0;
-    previewToken = null;
+    previewTokens = null;
     mapCamera = value.mapCamera;
     restoreMapCamera = true;
     if (!isPlayerMap) masterAutoFit = rotated && expanded !== 'map';
@@ -2917,10 +3135,10 @@ function applyWindowPatch(patch) {
       (next.tokens !== before.tokens || next.mapCombatants.some((actor, index) => actor.visionFeet !== before.mapCombatants[index]?.visionFeet ||
         actor.tokenSize !== before.mapCombatants[index]?.tokenSize));
     if (visionChanged) {
-      mapScene.previewFog(next, boardLayout, previewToken);
+      mapScene.previewFog(next, boardLayout, previewTokens);
     }
     renderMapTokens(boardLayout.zoom);
-    if (isPlayerMap && previewToken) paintPlayerMap();
+    if (isPlayerMap && previewTokens) paintPlayerMap();
     syncMapTokenControls();
   }
   if (metadata('canUndoMap')) $('undo-map').disabled = !canUndoMap;
@@ -2956,6 +3174,7 @@ let initialized = false;
 api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(value));
 (async () => {
   const initial = await api.init(); readWindowState(initial); updateUI(initial.updateStatus); updateMusicStatus(initial.musicStatus);
+  syncDesktopSettings(initial.desktop);
   if (!detachedPanel) populateThemePicker();
   renderTheme(initial.theme);
   renderMainFullscreen(initial.mainFullscreen);

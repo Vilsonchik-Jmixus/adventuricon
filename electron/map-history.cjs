@@ -1,14 +1,16 @@
 const fields = {
-  'token:add': 'tokens', 'token:move': 'tokens', 'token:remove': 'tokens', 'token:visibility': 'tokens', 'token:settings': 'tokens', 'library:deploy': 'tokens',
+  'token:add': 'tokens', 'token:move': 'tokens', 'token:move-group': 'tokens', 'token:remove': 'tokens', 'token:visibility': 'tokens',
+  'token:settings': 'tokens', 'library:deploy': 'tokens',
   'template:add': 'templates', 'template:edit': 'templates', 'template:remove': 'templates',
   'terrain:add': 'terrain', 'terrain:edit-item': 'terrain', 'terrain:edit-portal': 'terrain', 'terrain:door': 'terrain', 'terrain:remove': 'terrain',
   'map:pin': 'notePins', 'map:unpin': 'notePins', 'fog:enabled': 'fog', 'fog:reset': 'fog',
   'zone:save': 'zones', 'zone:remove': 'zones',
 };
-const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'rotation', 'diagonals', 'gridType', 'gridEven'];
+const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'playerGrid', 'tokenNames', 'tokenNameSize',
+  'rotation', 'diagonals', 'gridType', 'gridEven'];
 const sameCell = (a, b) => a === b || a?.col === b?.col && a?.row === b?.row;
 const sameToken = (a, b) => sameCell(a, b) && Boolean(a?.hidden) === Boolean(b?.hidden) &&
-  (a?.elevation ?? 0) === (b?.elevation ?? 0) && a?.visionFeet === b?.visionFeet;
+  (a?.elevation ?? 0) === (b?.elevation ?? 0) && a?.visionFeet === b?.visionFeet && a?.tokenFrame === b?.tokenFrame;
 const tokensById = tokens => new Map(tokens.map(token => [token.combatantId, token]));
 
 function tokenChanges(before, after) {
@@ -41,13 +43,10 @@ function rememberMapAction(action, before, after) {
     return index < 0 ? null : { field: 'drawings', index, removed: before.drawings[index] };
   }
   const field = fields[action.type];
-  if (action.type === 'token:move') {
-    const id = action.payload.id;
-    const previous = before.tokens.find(token => token.combatantId === id);
-    const current = after.tokens.find(token => token.combatantId === id);
-    const changed = !sameToken(previous, current);
-    if (!changed && before.zones === after.zones && before.terrain === after.terrain) return null;
-    return { field, changes: changed ? [{ id, previous, current }] : [],
+  if (action.type === 'token:move' || action.type === 'token:move-group') {
+    const changes = tokenChanges(before.tokens, after.tokens);
+    if (!changes.length && before.zones === after.zones && before.terrain === after.terrain) return null;
+    return { field, changes,
       ...(before.zones !== after.zones ? { zones: before.zones } : {}),
       ...(before.terrain !== after.terrain ? { terrain: before.terrain, fog: before.fog } : {}) };
   }

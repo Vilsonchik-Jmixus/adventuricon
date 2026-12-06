@@ -236,6 +236,49 @@ const MapGeometry = (() => {
     for (let row = row1; row <= row2; row++) for (let col = col1; col <= col2; col++) cells.push({ col, row });
     return cells;
   }
+  function groupMove(map, walls, tokens, ids, anchorId, destination) {
+    const occupied = new Map(tokens.map(token => [token.combatantId, token]));
+    const anchor = occupied.get(anchorId);
+    if (!anchor || !ids.has(anchorId) || !validCell(destination, map)) return [];
+    const from = cellCenter(map, anchor.col, anchor.row);
+    const to = cellCenter(map, destination.col, destination.row);
+    const dx = to.x - from.x, dy = to.y - from.y;
+    if (!dx && !dy) return [];
+    const order = tokens.filter(token => ids.has(token.combatantId)).map(token => {
+      const point = cellCenter(map, token.col, token.row);
+      return { token, point, projection: point.x * dx + point.y * dy };
+    }).sort((a, b) => b.projection - a.projection);
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 2 / map.grid));
+    const free = map.gridType === 'free';
+    const precise = value => Math.round(value * 1e4) / 1e4;
+    const same = (token, cell) => token.col === cell.col && token.row === cell.row;
+    return order.map(({ token, point }) => {
+      const cellAtStep = step => free ? {
+        col: precise(token.col + dx * step / steps / map.grid),
+        row: precise(token.row + dy * step / steps / map.grid)
+      } : cellAt(map, point.x + dx * step / steps, point.y + dy * step / steps, false);
+      const reachable = cell => validCell(cell, map) && (same(token, cell) || !routeBlocked(map, walls, [token, cell], token.size));
+      let step = steps, cell = cellAtStep(step);
+      if (!reachable(cell)) {
+        let low = 0, high = steps;
+        while (high - low > 1) {
+          const middle = Math.floor((high + low) / 2);
+          if (reachable(cellAtStep(middle))) low = middle;
+          else high = middle;
+        }
+        step = low;
+        cell = step ? cellAtStep(step) : token;
+      }
+      occupied.delete(token.combatantId);
+      while (step > 0 && (!reachable(cell) ||
+        [...occupied.values()].some(other => footprintsOverlap({ ...cell, size: token.size }, other, map)))) {
+        cell = --step ? cellAtStep(step) : token;
+      }
+      const placement = { col: cell.col, row: cell.row };
+      occupied.set(token.combatantId, { ...placement, size: token.size });
+      return { id: token.combatantId, ...placement, blocked: step < steps };
+    });
+  }
   function routeBlocked(map, walls, cells, size = 1) {
     if (walls.length === 0) return false;
     const points = cells.map(cell => tokenCenter(map, { ...cell, size }));
@@ -349,6 +392,6 @@ const MapGeometry = (() => {
   }
   return { orientedSize, project, inverse, transform, cellCenter, cellAt, validCell, routeDistance, routeLegs, routeBlocked,
     blockingWalls, sameWalls, blocked, lightPolygon, distanceToSegment, visibleCells, footprintsOverlap, tokenCenter,
-    gridTypes, isHex, gridTile, hexCorners, gridGeometry, cellsInBox, applyGrid, movementCost, zoneSpan };
+    gridTypes, isHex, gridTile, hexCorners, gridGeometry, cellsInBox, applyGrid, movementCost, zoneSpan, groupMove };
 })();
 if (typeof module !== 'undefined') module.exports = MapGeometry;

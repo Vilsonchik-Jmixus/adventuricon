@@ -28,7 +28,7 @@ function newBattle(title = 'Первый бой') {
 function newBoard(title = 'Первая карта', demo = false) {
   return {
     id: randomUUID(), title, tokens: [], terrain: [], zones: [], drawings: [], templates: [], notePins: [], fog: newFog(),
-    map: { image: null, demo, grid: 64, offsetX: 0, offsetY: 0, opacity: 0.3, color: '#d8e6e0', visible: true, zoom: 1 }
+    map: { image: null, demo, grid: 64, offsetX: 0, offsetY: 0, opacity: 0.3, color: '#d8e6e0', visible: true, playerGrid: true, zoom: 1 }
   };
 }
 function initialState() {
@@ -228,11 +228,15 @@ function advanceConditions(actor) {
   ));
   return next;
 }
+function frameChoice({ tokenFrame, frameManual }) {
+  const frame = TokenStyle.frame(tokenFrame)[0];
+  return { tokenFrame: frame, frameManual: typeof frameManual === 'boolean' ? frameManual : frame === tokenFrame };
+}
 function characterFields(p) {
   return { name: text(p.name) || 'Безымянный', image: text(p.image, 100) || null,
     maxHp: clamp(Math.round(finite(p.maxHp, 10)), 1, 999999), role: roleOf(p.role),
     initiativeBonus: initiativeBonus(p.initiativeBonus), movementSound: moveSound(p.movementSound),
-    tokenSize: TokenStyle.size(p.tokenSize), tokenFrame: TokenStyle.frame(p.tokenFrame)[0], visionFeet: TokenStyle.vision(p.visionFeet),
+    tokenSize: TokenStyle.size(p.tokenSize), visionFeet: TokenStyle.vision(p.visionFeet), ...frameChoice(p),
     ...resourceFields(p) };
 }
 function characterSheet(payload, rules, actor = {}) {
@@ -298,6 +302,20 @@ function placeToken(board, id, { col, row }, sizes, size) {
     row = Math.floor(index / 8);
   }
   board.tokens.push({ combatantId: id, col, row });
+  return board.tokens.at(-1);
+}
+function placeNewToken(state, board, actor, position, preferences, sizes = tokenSizes(state)) {
+  const token = placeToken(board, actor.id, position, sizes, TokenStyle.size(actor.tokenSize));
+  if (!token) return;
+  if (preferences.hideNewTokens) token.hidden = true;
+  if (preferences.randomTokenFrames && !TokenStyle.manualFrame(actor)) {
+    const actors = new Map(state.battles.flatMap(battle => battle.combatants.map(entry => [entry.id, entry])));
+    const used = new Set(board.tokens.slice(0, -1).map(entry =>
+      TokenStyle.frameFor(actors.get(entry.combatantId) ?? {}, entry)));
+    const fresh = TokenStyle.frames.filter(([frame]) => !used.has(frame));
+    const choices = fresh.length ? fresh : TokenStyle.frames;
+    token.tokenFrame = choices[randomInt(choices.length)][0];
+  }
 }
 function portalCells(target, exit, tokens, sizes) {
   const moving = new Set(tokens.map(token => token.combatantId));
@@ -343,6 +361,21 @@ function eventActions(payload, state) {
 function canMoveToken(board, token, col, row, waypoints = [], size = 1) {
   return Array.isArray(waypoints) && waypoints.length <= 32 && validCell({ col, row }, board.map) && waypoints.every(cell => validCell(cell, board.map)) &&
     !routeBlocked(board.map, blockingWalls(board.terrain), [token, ...waypoints, { col, row }], size);
+}
+function moveToken(board, battle, token, destination, waypoints, size, changes) {
+  const { col, row } = destination;
+  if (battle.turn === token.combatantId) battle.movementUsed = (battle.movementUsed ?? 0) +
+    Geometry.movementCost(board.map, [token, ...waypoints, destination], board.zones, size);
+  const triggered = zoneEntries(board, token, destination, waypoints, size);
+  if (triggered.length) {
+    const once = new Set(triggered.filter(zone => zone.once).map(zone => zone.id));
+    const doors = new Set(triggered.map(zone => zone.doorId).filter(Boolean));
+    if (once.size) board.zones = board.zones.map(zone => once.has(zone.id) ? { ...zone, fired: true } : zone);
+    if (doors.size) board.terrain = board.terrain.map(item =>
+      item.kind === 'door' && !item.open && doors.has(item.id) ? { ...item, open: true } : item);
+    if (changes) (changes.zones ??= []).push(...triggered);
+  }
+  return { ...token, col, row };
 }
 const explorationSight = new WeakMap();
 const exploredSets = new WeakMap();
@@ -457,7 +490,6 @@ function copyForAction(state, type, p) {
   if (/^(token:|template:|terrain:|zone:|fog:|map:(draw|erase|pin|unpin|settings|image|save)$)/.test(type)) {
     s.boards = replaceActive(state.boards, state.activeMapId, board => {
       const copy = { ...board };
-      if (type === 'token:move' || type === 'token:settings') copy.tokens = board.tokens.map(token => token.combatantId === p.id ? { ...token } : token);
       if (type === 'token:add') copy.tokens = [...board.tokens];
       if (type === 'map:draw') copy.drawings = [...board.drawings];
       if (type === 'map:pin') copy.notePins = [...board.notePins];
@@ -467,7 +499,7 @@ function copyForAction(state, type, p) {
       if (type === 'fog:enabled' || type === 'fog:reset') copy.fog = { ...board.fog };
       return copy;
     });
-    if (type === 'token:move') s.battles = replaceActive(state.battles, state.activeBattleId, battle => ({ ...battle }));
+    if (type === 'token:move' || type === 'token:move-group') s.battles = replaceActive(state.battles, state.activeBattleId, battle => ({ ...battle }));
     return s;
   }
   if (type.startsWith('story:') && type !== 'story:remove') {
@@ -492,13 +524,13 @@ function copyForAction(state, type, p) {
   const { journal, rules, rulesSaved, sites, customTables, ...rest } = state;
   return { ...structuredClone(rest), journal, rules, rulesSaved, sites, customTables };
 }
-function reducer(state, action, changes) {
+function reducer(state, action, changes, preferences = {}) {
   const p = action.payload || {};
   const s = copyForAction(state, action.type, p);
   const battle = s.battles.find(entry => entry.id === s.activeBattleId);
   const board = s.boards.find(entry => entry.id === s.activeMapId);
   if (p.expectedBattleId && p.expectedBattleId !== battle.id &&
-      /^(combatant:|combat:|battle:(save|duplicate)|token:add|library:deploy)/.test(action.type)) {
+      /^(combatant:|combat:|battle:(save|duplicate)|token:(add|move-group)|library:deploy)/.test(action.type)) {
     throw new Error('Бой переключился. Открой действие заново.');
   }
   if (p.expectedMapId && p.expectedMapId !== board.id &&
@@ -691,7 +723,7 @@ function reducer(state, action, changes) {
       const entry = s.library.find(item => item.id === p.id);
       if (!entry) throw new Error('Заготовка уже удалена');
       const actor = newCombatant(entry);
-      if (p.place === true) placeToken(board, actor.id, p, tokenSizes(s), TokenStyle.size(actor.tokenSize));
+      if (p.place === true) placeNewToken(s, board, actor, p, preferences);
       battle.combatants.push(actor);
       break;
     }
@@ -711,7 +743,7 @@ function reducer(state, action, changes) {
         image: 'image' in p ? text(p.image, 100) || null : c.image,
         movementSound: moveSound(p.movementSound, moveSound(c.movementSound)),
         tokenSize: TokenStyle.size(p.tokenSize ?? c.tokenSize),
-        tokenFrame: TokenStyle.frame(p.tokenFrame ?? c.tokenFrame)[0],
+        ...('tokenFrame' in p ? frameChoice({ tokenFrame: p.tokenFrame }) : {}),
         visionFeet: TokenStyle.vision(p.visionFeet ?? c.visionFeet),
         initiativeBonus: bonus, role: 'role' in p ? roleOf(p.role) : roleOf(c.role),
         hp, maxHp, ...resourceFields(p, c), ...characterSheet(p, s.rules, c)
@@ -845,7 +877,7 @@ function reducer(state, action, changes) {
           for (const cell of actions.cells) {
             const actor = newCombatant(entry);
             const size = TokenStyle.size(actor.tokenSize);
-            placeToken(target, actor.id, cell, sizes, size);
+            placeNewToken(s, target, actor, cell, preferences, sizes);
             sizes.set(actor.id, size);
             battle.combatants.push(actor);
           }
@@ -895,7 +927,7 @@ function reducer(state, action, changes) {
     case 'token:add': {
       const actor = battle.combatants.find(c => c.id === p.id);
       if (!actor) throw new Error('Участник уже удалён');
-      placeToken(board, p.id, p, tokenSizes(s), TokenStyle.size(actor.tokenSize));
+      placeNewToken(s, board, actor, p, preferences);
       break;
     }
     case 'token:move': {
@@ -906,19 +938,42 @@ function reducer(state, action, changes) {
         const row = free ? finite(p.row, t.row) : cellIndex(finite(p.row, t.row));
         const size = tokenSizeFor(s, p.id);
         if (!canMoveToken(board, t, col, row, p.waypoints, size)) throw new Error('Проход перекрыт');
-        if (battle.turn === p.id) battle.movementUsed = (battle.movementUsed ?? 0) +
-          Geometry.movementCost(board.map, [t, ...(p.waypoints ?? []), { col, row }], board.zones, size);
-        const triggered = zoneEntries(board, t, { col, row }, p.waypoints ?? [], size);
-        if (triggered.length) {
-          const once = new Set(triggered.filter(zone => zone.once).map(zone => zone.id));
-          const doors = new Set(triggered.map(zone => zone.doorId).filter(Boolean));
-          if (once.size) board.zones = board.zones.map(zone => once.has(zone.id) ? { ...zone, fired: true } : zone);
-          if (doors.size) board.terrain = board.terrain.map(item =>
-            item.kind === 'door' && !item.open && doors.has(item.id) ? { ...item, open: true } : item);
-          if (changes) changes.zones = triggered;
-        }
-        Object.assign(t, { col, row });
+        const moved = moveToken(board, battle, t, { col, row }, p.waypoints ?? [], size, changes);
+        board.tokens = board.tokens.map(token => token === t ? moved : token);
       }
+      break;
+    }
+    case 'token:move-group': {
+      if (!Array.isArray(p.ids) || !p.ids.includes(p.anchor) || !validCell(p, board.map)) throw new Error('Выбери жетоны и точку на карте');
+      const sizes = tokenSizes(s), ids = new Set(p.ids);
+      const tokens = board.tokens.map(token => ({ ...token, size: sizes.get(token.combatantId) ?? 1 }));
+      const destinations = new Map(Geometry.groupMove(board.map, blockingWalls(board.terrain), tokens, ids, p.anchor, p)
+        .map(cell => [cell.id, cell]));
+      if (changes) changes.blocked = [...destinations.values()].filter(cell => cell.blocked).length;
+      board.tokens = board.tokens.map(token => {
+        const cell = destinations.get(token.combatantId);
+        if (!cell || cell.col === token.col && cell.row === token.row) return token;
+        return moveToken(board, battle, token, cell, [], sizes.get(token.combatantId) ?? 1, changes);
+      });
+      break;
+    }
+    case 'token:effect': {
+      if (!Array.isArray(p.ids)) throw new Error('Выбери жетоны');
+      const manual = s.rules.dnd ? MANUAL_IDS : new Set(s.rules.conditions.map(entry => entry.id));
+      if (!manual.has(p.effect) || !['add', 'remove'].includes(p.mode)) throw new Error('Выбери состояние');
+      const ids = new Set(p.ids), placed = new Set(board.tokens.filter(token => ids.has(token.combatantId)).map(token => token.combatantId));
+      s.battles = s.battles.map(entry => {
+        if (!entry.combatants.some(actor => placed.has(actor.id))) return entry;
+        return { ...entry, combatants: entry.combatants.map(actor => {
+          if (!placed.has(actor.id)) return actor;
+          const conditions = (actor.conditions ?? []).filter(id => id !== p.effect);
+          if (p.mode === 'add') conditions.push(p.effect);
+          const next = { ...actor, conditions };
+          next.durations = conditionDurations(next, { ...actor.durations, [p.effect]: p.mode === 'add' ? p.rounds : undefined });
+          if (changes && p.mode === 'add' && !actor.conditions?.includes(p.effect)) changes.effect = p.effect;
+          return next;
+        }) };
+      });
       break;
     }
     case 'zone:save': {
@@ -944,11 +999,17 @@ function reducer(state, action, changes) {
     }
     case 'token:remove': board.tokens = board.tokens.filter(t => t.combatantId !== p.id); break;
     case 'token:settings': {
-      const token = board.tokens.find(token => token.combatantId === p.id);
-      if (!token) throw new Error('Токен уже снят с карты');
-      if ('elevation' in p) token.elevation = TokenStyle.elevation(p.elevation);
-      if (p.visionFeet === null) delete token.visionFeet;
-      else if ('visionFeet' in p) token.visionFeet = TokenStyle.vision(p.visionFeet);
+      const selected = new Set(Array.isArray(p.ids) ? p.ids : [p.id]);
+      if (!board.tokens.some(token => selected.has(token.combatantId))) throw new Error('Токены уже сняты с карты');
+      board.tokens = board.tokens.map(token => {
+        if (!selected.has(token.combatantId)) return token;
+        const next = { ...token };
+        if (Number.isFinite(p.elevation)) next.elevation = TokenStyle.elevation(p.elevation +
+          (p.heightMode === 'relative' ? TokenStyle.elevation(token.elevation) : 0));
+        if (p.visionFeet === null) delete next.visionFeet;
+        else if ('visionFeet' in p) next.visionFeet = TokenStyle.vision(p.visionFeet);
+        return next;
+      });
       break;
     }
     case 'template:edit':
@@ -1065,6 +1126,9 @@ function reducer(state, action, changes) {
       for (const [key, min, max] of [['grid', 16, 512], ['offsetX', -512, 512], ['offsetY', -512, 512], ['opacity', 0, 1], ['zoom', 0.01, 24]])
         if (key in p) board.map[key] = clamp(finite(p[key], board.map[key]), min, max);
       if (typeof p.visible === 'boolean') board.map.visible = p.visible;
+      if (typeof p.playerGrid === 'boolean') board.map.playerGrid = p.playerGrid;
+      if (['always', 'hover', 'off'].includes(p.tokenNames)) board.map.tokenNames = p.tokenNames;
+      if (Number.isFinite(p.tokenNameSize)) board.map.tokenNameSize = clamp(Math.round(p.tokenNameSize), 9, 26);
       if (typeof p.playerHealth === 'boolean') board.map.playerHealth = p.playerHealth;
       if (['fit', 'fill', 'follow'].includes(p.playerFit)) board.map.playerFit = p.playerFit;
       if ([null, 0, 90, 180, 270].includes(p.playerRotation)) board.map.playerRotation = p.playerRotation;
@@ -1105,6 +1169,8 @@ function reducer(state, action, changes) {
       break;
     case 'story:save': {
       const fields = { title: text(p.title) || 'Без названия', body: String(p.body ?? '').slice(0, 20000) };
+      if ('color' in p) fields.color = /^#[a-f0-9]{6}$/i.test(p.color) ? p.color : null;
+      if ('icon' in p) fields.icon = p.icon ? RulesProfile.icon(p.icon) : null;
       if (p.kind === 'text') {
         fields.body = fields.body.trim();
         if (!fields.body) throw new Error('Введите текст');
@@ -1178,11 +1244,12 @@ function reducer(state, action, changes) {
     case 'music:save-import': {
       const asset = text(p.asset, 100);
       const folder = s.music.folders.includes(p.folder) ? p.folder : 'Общее';
+      const quality = [128, 192, 320].includes(p.bitrate) ? { bitrate: p.bitrate } : {};
       if (p.previousAsset) {
-        s.music.tracks = s.music.tracks.map(track => track.asset === p.previousAsset ? { ...track, asset } : track);
+        s.music.tracks = s.music.tracks.map(track => track.asset === p.previousAsset ? { ...track, ...quality, asset } : track);
       }
       if (!s.music.tracks.some(track => track.asset === asset && track.folder === folder)) {
-        s.music.tracks.push({ id: randomUUID(), title: text(p.title), asset, folder, source: text(p.source, 300) });
+        s.music.tracks.push({ id: randomUUID(), title: text(p.title), asset, folder, source: text(p.source, 300), ...quality });
       }
       break;
     }
@@ -1252,7 +1319,7 @@ function reducer(state, action, changes) {
     action.type === 'terrain:add' && ['wall', 'door', 'window'].includes(p.kind) ||
     action.type === 'terrain:remove' && beforeBoard.terrain.some(item => item.id === p.id && ['wall', 'door', 'window'].includes(item.kind));
   if (visionChanged || gridChanged || terrainChanged || action.type === 'token:settings' && 'visionFeet' in p ||
-      /^(token:(add|move|visibility)$|terrain:travel$|fog:|map:(image|select)$|battle:select$|scene:open$|library:deploy$|combat:event-run$)/.test(action.type)) {
+      /^(token:(add|move|move-group|visibility)$|terrain:travel$|fog:|map:(image|select)$|battle:select$|scene:open$|library:deploy$|combat:event-run$)/.test(action.type)) {
     s.boards = replaceActive(s.boards, s.activeMapId, current => {
       if (!current.fog.enabled) return current;
       const updated = { ...current, fog: { ...current.fog } };
