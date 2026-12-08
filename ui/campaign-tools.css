@@ -15,8 +15,8 @@ body.detached .campaign-tools { display: none; }
 #reference-extra-tabs button:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #reference-extra-tabs button[aria-pressed="true"] { border-color: var(--mint); color: var(--mint); }
 #open-round-events { position: relative; }
-#open-round-events.event-pending { border-color: var(--mint); }
-#open-round-events.event-pending::after {
+:is(#open-round-events, #open-combat-utilities).event-pending { border-color: var(--mint); }
+:is(#open-round-events, #open-combat-utilities).event-pending::after {
   content: attr(data-count);
   position: absolute;
   inset: -5px -5px auto auto;

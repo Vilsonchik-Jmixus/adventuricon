@@ -212,7 +212,7 @@ function createDiceMenu({ onToggle, playSound, toast }) {
     for (const button of [trigger, trackerButton]) button.setAttribute('aria-expanded', String(event.newState === 'open'));
   });
   window.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !menu.matches(':popover-open')) return;
+    if (event.key !== 'Escape' || document.body.hasAttribute('data-tutorial-active') || !menu.matches(':popover-open')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     menu.hidePopover();

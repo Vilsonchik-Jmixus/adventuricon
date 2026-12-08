@@ -11,6 +11,44 @@ const { Locations } = require('../ui/locations.js');
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const finite = (n, fallback) => Number.isFinite(Number(n)) ? Number(n) : fallback;
 const text = (v, max = 120) => String(v ?? '').trim().slice(0, max);
+const nameColorHex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim())
+  ? value.trim().toLowerCase() : undefined;
+function readNameColor(value) {
+  if (typeof value === 'string') return value.trim().toLowerCase() === 'rainbow' ? 'rainbow' : nameColorHex(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const from = nameColorHex(value.from), to = nameColorHex(value.to);
+  if (from && to) return { from, to };
+}
+const tokenLabelReaders = [
+  ['nameDisplay', value => ['always', 'hover', 'off'].includes(value) ? value : undefined],
+  ['nameSize', value => Number.isFinite(value) ? clamp(Math.round(value), 9, 36) : undefined],
+  ['nameText', value => typeof value === 'string' ? text(value, 100) || null : undefined],
+  ['nameColor', readNameColor],
+];
+function tokenLabelFields(source, discardInvalid = false) {
+  const fields = [];
+  for (const [key, read] of tokenLabelReaders) {
+    if (!Object.hasOwn(source, key)) continue;
+    const value = source[key] === null ? null : read(source[key]);
+    if (value !== undefined || discardInvalid) fields.push([key, value ?? null]);
+  }
+  return fields;
+}
+function setTokenLabels(token, fields) {
+  for (const [key, value] of fields) {
+    if (value === null) delete token[key];
+    else token[key] = value;
+  }
+  return token;
+}
+function restoreTokenLabels(tokens) {
+  if (!Array.isArray(tokens)) return tokens;
+  return tokens.map(token => {
+    if (!token || typeof token !== 'object') return token;
+    const fields = tokenLabelFields(token, true);
+    return fields.length ? setTokenLabels({ ...token }, fields) : token;
+  });
+}
 const newFog = (enabled = false) => ({ enabled, explored: [] });
 const newStory = () => ({ notes: [], links: [], strokes: [] });
 const newJournal = () => ({ active: null, sessions: [] });
@@ -64,6 +102,7 @@ function migrateState(saved) {
       journal: Array.isArray(saved.journal?.sessions) ? saved.journal : newJournal(),
       scenes: Array.isArray(saved.scenes) ? saved.scenes : [],
       boards: saved.boards.map(board => ({ terrain: [], drawings: [], notePins: [], fog: newFog(), ...board,
+        tokens: restoreTokenLabels(board.tokens),
         templates: Array.isArray(board.templates) ? board.templates : [],
         zones: Array.isArray(board.zones) ? board.zones.slice(0, 100).map(readZone).filter(Boolean) : [] })) };
   }
@@ -73,7 +112,7 @@ function migrateState(saved) {
   const { combatants, tokens, map, round, turn, history, gallery, ...base } = saved;
   const battle = restoreRound({ ...newBattle('Текущий бой'), acted: undefined,
     combatants, round: round ?? 1, turn: turn ?? null, history: history ?? [] });
-  const board = { ...newBoard('Текущая карта'), map, tokens };
+  const board = { ...newBoard('Текущая карта'), map, tokens: restoreTokenLabels(tokens) };
   return {
     ...base, schema: 2, layout: restoreLayout(base.layout), rules: RulesProfile.defaults, rulesSaved: null,
     systemProfiles: [], systemTables: {}, systemChosen: true, customTables: [], sites: normalizeSites(),
@@ -1001,14 +1040,16 @@ function reducer(state, action, changes, preferences = {}) {
     case 'token:settings': {
       const selected = new Set(Array.isArray(p.ids) ? p.ids : [p.id]);
       if (!board.tokens.some(token => selected.has(token.combatantId))) throw new Error('Токены уже сняты с карты');
+      const labels = tokenLabelFields(p), height = Number.isFinite(p.elevation), vision = 'visionFeet' in p;
+      if (!labels.length && !height && !vision) break;
       board.tokens = board.tokens.map(token => {
         if (!selected.has(token.combatantId)) return token;
         const next = { ...token };
-        if (Number.isFinite(p.elevation)) next.elevation = TokenStyle.elevation(p.elevation +
+        if (height) next.elevation = TokenStyle.elevation(p.elevation +
           (p.heightMode === 'relative' ? TokenStyle.elevation(token.elevation) : 0));
         if (p.visionFeet === null) delete next.visionFeet;
-        else if ('visionFeet' in p) next.visionFeet = TokenStyle.vision(p.visionFeet);
-        return next;
+        else if (vision) next.visionFeet = TokenStyle.vision(p.visionFeet);
+        return setTokenLabels(next, labels);
       });
       break;
     }

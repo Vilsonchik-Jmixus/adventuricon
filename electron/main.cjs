@@ -14,7 +14,7 @@ const { ReleaseUpdater, releases } = require('./release-updater.cjs');
 const { ScreenThemes, themeIcon } = require('../ui/themes.js');
 const { Locations } = require('../ui/locations.js');
 const { createCampaignStore, writeJSON, assetPattern } = require('./campaigns.cjs');
-const { createDesktopSettings, modes: startupModes, musicModes, bitrate: mp3Bitrate, exportedName } = require('./desktop-settings.cjs');
+const { createDesktopSettings, modes: startupModes, combatDensities, musicModes, bitrate: mp3Bitrate, exportedName } = require('./desktop-settings.cjs');
 const { createCampaignWriter } = require('./campaign-writer.cjs');
 const { createThumbnails } = require('./thumbnails.cjs');
 const { rememberMapAction, rememberTravel, undoMapAction } = require('./map-history.cjs');
@@ -828,12 +828,17 @@ function setupIPC() {
       welcomeAtStart: !TEST || process.env.DM_SCREEN_WELCOME_TEST === '1' };
   });
   handle('desktop-settings', (event, value) => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('Открой настройки в ширме');
+    const master = event.sender === mainWindow?.webContents;
+    const validDensity = combatDensities.includes(value?.combatDensity);
+    if (!master && (event.sender !== windows.get('combat')?.webContents || !validDensity)) throw new Error('Открой настройки в ширме');
     const patch = {};
-    for (const key of ['hideNewTokens', 'randomTokenFrames']) if (typeof value?.[key] === 'boolean') patch[key] = value[key];
-    if (startupModes.includes(value?.startMode)) patch.startMode = value.startMode;
-    if (musicModes.includes(value?.musicMode)) patch.musicMode = value.musicMode;
-    if ('bitrate' in (value ?? {})) patch.bitrate = mp3Bitrate(value.bitrate);
+    if (validDensity) patch.combatDensity = value.combatDensity;
+    if (master) {
+      for (const key of ['hideNewTokens', 'randomTokenFrames']) if (typeof value?.[key] === 'boolean') patch[key] = value[key];
+      if (startupModes.includes(value?.startMode)) patch.startMode = value.startMode;
+      if (musicModes.includes(value?.musicMode)) patch.musicMode = value.musicMode;
+      if ('bitrate' in (value ?? {})) patch.bitrate = mp3Bitrate(value.bitrate);
+    }
     desktopSettings.save(patch);
     if (patch.startMode) mainWindow.setFullScreen(patch.startMode === 'fullscreen');
     sendAll('status', { scope: 'desktop-settings', preferences: desktopSettings.values });
@@ -1511,7 +1516,8 @@ app.whenReady().then(async () => {
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
           'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
           'locations.js', 'locations.css', 'release-history.js', 'system-catalog.js', 'system-editor.js', 'random-tables.js',
-          'table-tools.js', 'systems.css', 'interface-10.css', 'rubikon.css', 'token-selection.js', 'tutorial.js'];
+          'table-tools.js', 'systems.css', 'interface-10.css', 'rubikon.css', 'token-selection.js',
+          'combat-tracker.js', 'combat-tracker.css', 'tutorial.js', 'tutorial-workspace.js', 'tutorial-settings.js'];
         if (!allowed.includes(relative)) return new Response('Not found', { status: 404 });
         file = path.join(__dirname, '..', 'ui', relative);
       }

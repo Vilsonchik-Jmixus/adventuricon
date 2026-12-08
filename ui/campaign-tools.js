@@ -156,6 +156,9 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
     pendingEvents = new Set([...pendingEvents].filter(id => fired.has(id)));
     eventButton.classList.toggle('event-pending', pendingEvents.size > 0);
     eventButton.dataset.count = pendingEvents.size || '';
+    const combatActions = get('open-combat-utilities');
+    combatActions.classList.toggle('event-pending', pendingEvents.size > 0);
+    combatActions.dataset.count = eventButton.dataset.count;
     get('round-events-context').textContent = state.battleChoices.find(entry => entry.id === state.activeBattleId)?.title ?? '';
     if (!roundDialog.open || !force && lastEvents === state.roundEvents) return;
     lastEvents = state.roundEvents;

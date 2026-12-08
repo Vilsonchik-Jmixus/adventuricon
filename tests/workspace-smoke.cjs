@@ -70,6 +70,7 @@ async function main() {
     vitality: { 'hp-current': { value: 7 }, 'hp-max': { value: 16 } }
   }) }));
   await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, lssFile);
+  await page.click('#open-combat-add-menu');
   await page.click('#import-lss');
   await loaded(page.locator('#portrait-preview img'));
   await page.click('#editor-submit');
@@ -90,6 +91,7 @@ async function main() {
     await dm.dispatch('combat:next');
   }, [mira.id, imported.id]);
   await expect(page.locator('#round')).toHaveText('Раунд 2 · 0/2');
+  await page.click('#toggle-combat-filter');
   await page.fill('#combat-search', 'луЧ');
   await expect(page.locator('.combat-name')).toHaveText(['Лучник']);
   await page.click('#turn-actor');
@@ -107,6 +109,7 @@ async function main() {
   await expect(page.locator('#turn-hp')).toHaveText('7/12');
   await page.click('[data-quick-hp="+1"]');
   await expect(page.locator('#turn-hp')).toHaveText('8/12');
+  await page.click('#open-combat-utilities');
   await page.click('#undo-hp');
   await expect(page.locator('#turn-hp')).toHaveText('7/12');
   await page.locator('.combat-card', { hasText: 'Мира' }).locator('[data-conditions]').click();

@@ -246,11 +246,156 @@ body:not(.player-map) .token.active-turn .token-face::after { animation: map-tur
   background: repeating-linear-gradient(135deg, transparent 0 8%, var(--frame-light) 8% 11%, transparent 11% 15%);
   opacity: .65;
 }
+.pixel-token-frame[data-cut="stepped"] {
+  --frame-ink: color-mix(in srgb, var(--frame-shade) 55%, #161323);
+  --frame-glint: color-mix(in srgb, var(--frame-accent) 72%, white);
+  background: var(--frame-ink);
+  mask: radial-gradient(circle closest-side, transparent 73%, #000 75%);
+}
+.pixel-token-frame[data-cut="stepped"]::before {
+  content: '';
+  position: absolute;
+  inset: 3.5%;
+  clip-path: var(--outline);
+  background: linear-gradient(137deg,
+    var(--frame-light) 0 23%,
+    color-mix(in srgb, var(--frame-light) 60%, var(--frame-shade)) 23% 41%,
+    var(--frame-shade) 41% 67%,
+    color-mix(in srgb, var(--frame-light) 50%, var(--frame-shade)) 67% 84%,
+    var(--frame-light) 84%);
+}
+.pixel-token-frame[data-shape="battlements"] { --outline: polygon(12% 0,28% 0,28% 12%,42% 12%,42% 0,58% 0,58% 12%,72% 12%,72% 0,88% 0,88% 12%,96% 12%,96% 33%,100% 33%,100% 65%,96% 65%,96% 82%,82% 82%,82% 94%,68% 94%,68% 100%,32% 100%,32% 94%,18% 94%,18% 82%,4% 82%,4% 65%,0 65%,0 33%,4% 33%,4% 12%,12% 12%); }
+.pixel-token-frame[data-shape="archway"] { --outline: polygon(44% 0,56% 0,56% 7%,66% 7%,66% 15%,78% 15%,78% 23%,87% 23%,87% 31%,91% 31%,91% 47%,96% 47%,96% 66%,90% 66%,90% 84%,100% 84%,100% 94%,82% 94%,82% 100%,18% 100%,18% 94%,0 94%,0 84%,10% 84%,10% 66%,4% 66%,4% 47%,9% 47%,9% 31%,13% 31%,13% 23%,22% 23%,22% 15%,34% 15%,34% 7%,44% 7%); }
+.pixel-token-frame[data-shape="hammerhead"] { --outline: polygon(14% 4%,31% 4%,31% 0,69% 0,69% 4%,86% 4%,86% 11%,100% 11%,100% 35%,91% 35%,91% 71%,82% 71%,82% 86%,91% 86%,91% 94%,65% 94%,65% 100%,35% 100%,35% 94%,9% 94%,9% 86%,18% 86%,18% 71%,9% 71%,9% 35%,0 35%,0 11%,14% 11%); }
+.pixel-token-frame[data-shape="halberds"] { --outline: polygon(44% 0,56% 0,56% 9%,69% 9%,69% 17%,82% 17%,82% 26%,91% 26%,91% 39%,100% 39%,100% 61%,91% 61%,91% 74%,82% 74%,82% 83%,69% 83%,69% 91%,56% 91%,56% 100%,44% 100%,44% 91%,31% 91%,31% 83%,18% 83%,18% 74%,9% 74%,9% 61%,0 61%,0 39%,9% 39%,9% 26%,18% 26%,18% 17%,31% 17%,31% 9%,44% 9%); }
+.pixel-token-frame[data-shape="pauldron"] { --outline: polygon(18% 0,37% 0,37% 10%,63% 10%,63% 0,82% 0,82% 8%,91% 8%,91% 16%,100% 16%,100% 42%,94% 42%,94% 65%,86% 65%,86% 78%,76% 78%,76% 90%,60% 90%,60% 100%,40% 100%,40% 90%,24% 90%,24% 78%,14% 78%,14% 65%,6% 65%,6% 42%,0 42%,0 16%,9% 16%,9% 8%,18% 8%); }
+.pixel-token-frame[data-shape="prism"] { --outline: polygon(28% 0,55% 0,55% 7%,76% 7%,76% 20%,87% 20%,87% 34%,100% 34%,100% 64%,92% 64%,92% 83%,78% 83%,78% 94%,54% 94%,54% 100%,27% 100%,27% 89%,16% 89%,16% 77%,4% 77%,4% 61%,0 61%,0 33%,12% 33%,12% 20%,19% 20%,19% 9%,28% 9%); }
+.pixel-token-frame[data-shape="rune-gate"] { --outline: polygon(13% 3%,32% 3%,32% 13%,68% 13%,68% 3%,87% 3%,87% 11%,97% 11%,97% 28%,90% 28%,90% 42%,100% 42%,100% 58%,90% 58%,90% 72%,97% 72%,97% 89%,87% 89%,87% 97%,68% 97%,68% 87%,32% 87%,32% 97%,13% 97%,13% 89%,3% 89%,3% 72%,10% 72%,10% 58%,0 58%,0 42%,10% 42%,10% 28%,3% 28%,3% 11%,13% 11%); }
+.pixel-token-frame[data-shape="comet"] { --outline: polygon(47% 0,82% 0,82% 8%,92% 8%,92% 17%,100% 17%,100% 51%,92% 51%,92% 68%,84% 68%,84% 82%,72% 82%,72% 91%,56% 91%,56% 100%,10% 100%,10% 91%,0 91%,0 78%,9% 78%,9% 68%,3% 68%,3% 54%,16% 54%,16% 37%,26% 37%,26% 22%,36% 22%,36% 10%,47% 10%); }
+.pixel-token-frame[data-shape="orbital"] { --outline: polygon(31% 8%,44% 8%,44% 0,56% 0,56% 8%,69% 8%,69% 16%,82% 16%,82% 27%,92% 27%,92% 43%,100% 43%,100% 57%,92% 57%,92% 73%,82% 73%,82% 84%,69% 84%,69% 92%,56% 92%,56% 100%,44% 100%,44% 92%,31% 92%,31% 84%,18% 84%,18% 73%,8% 73%,8% 57%,0 57%,0 43%,8% 43%,8% 27%,18% 27%,18% 16%,31% 16%); }
+.pixel-token-frame[data-shape="crescent"] { --outline: polygon(31% 2%,72% 2%,72% 10%,85% 10%,85% 24%,96% 24%,96% 38%,91% 38%,91% 62%,96% 62%,96% 76%,85% 76%,85% 90%,72% 90%,72% 98%,31% 98%,31% 91%,20% 91%,20% 82%,12% 82%,12% 72%,5% 72%,5% 59%,0 59%,0 41%,5% 41%,5% 28%,12% 28%,12% 18%,20% 18%,20% 9%,31% 9%); }
+.pixel-token-frame[data-shape="bramble"] { --outline: polygon(18% 5%,32% 5%,32% 12%,43% 12%,43% 0,57% 0,57% 12%,68% 12%,68% 5%,82% 5%,82% 21%,95% 21%,95% 38%,100% 38%,100% 53%,93% 53%,93% 63%,99% 63%,99% 75%,86% 75%,86% 89%,72% 89%,72% 99%,58% 99%,58% 93%,42% 93%,42% 99%,28% 99%,28% 89%,14% 89%,14% 75%,1% 75%,1% 63%,7% 63%,7% 53%,0 53%,0 38%,5% 38%,5% 21%,18% 21%); }
+.pixel-token-frame[data-shape="antlers"] { --outline: polygon(5% 3%,17% 3%,17% 12%,26% 12%,26% 4%,37% 4%,37% 18%,63% 18%,63% 4%,74% 4%,74% 12%,83% 12%,83% 3%,95% 3%,95% 19%,100% 19%,100% 36%,91% 36%,91% 70%,83% 70%,83% 83%,70% 83%,70% 94%,58% 94%,58% 100%,42% 100%,42% 94%,30% 94%,30% 83%,17% 83%,17% 70%,9% 70%,9% 36%,0 36%,0 19%,5% 19%); }
+.pixel-token-frame[data-shape="maple"] { --outline: polygon(43% 0,57% 0,57% 9%,65% 9%,65% 19%,72% 19%,72% 12%,86% 12%,86% 25%,94% 25%,94% 37%,100% 37%,100% 61%,91% 61%,91% 70%,81% 70%,81% 79%,67% 79%,67% 90%,56% 90%,56% 100%,44% 100%,44% 90%,33% 90%,33% 79%,19% 79%,19% 70%,9% 70%,9% 61%,0 61%,0 37%,6% 37%,6% 25%,14% 25%,14% 12%,28% 12%,28% 19%,35% 19%,35% 9%,43% 9%); }
+.pixel-token-frame[data-shape="lily"] { --outline: polygon(37% 0,63% 0,63% 10%,74% 10%,74% 4%,91% 4%,91% 22%,100% 22%,100% 43%,93% 43%,93% 58%,100% 58%,100% 75%,89% 75%,89% 88%,72% 88%,72% 94%,60% 94%,60% 100%,40% 100%,40% 94%,28% 94%,28% 88%,11% 88%,11% 75%,0 75%,0 58%,7% 58%,7% 43%,0 43%,0 22%,9% 22%,9% 4%,26% 4%,26% 10%,37% 10%); }
+.pixel-token-frame[data-shape="oak"] { --outline: polygon(29% 0,71% 0,71% 8%,84% 8%,84% 21%,96% 21%,96% 42%,100% 42%,100% 63%,92% 63%,92% 78%,85% 78%,85% 89%,94% 89%,94% 98%,71% 98%,71% 89%,60% 89%,60% 100%,40% 100%,40% 89%,29% 89%,29% 98%,6% 98%,6% 89%,15% 89%,15% 78%,8% 78%,8% 63%,0 63%,0 42%,4% 42%,4% 21%,16% 21%,16% 8%,29% 8%); }
+.pixel-token-frame[data-shape="reef"] { --outline: polygon(17% 3%,27% 3%,27% 17%,37% 17%,37% 6%,47% 6%,47% 13%,57% 13%,57% 0,68% 0,68% 16%,78% 16%,78% 9%,90% 9%,90% 30%,100% 30%,100% 47%,91% 47%,91% 66%,99% 66%,99% 81%,87% 81%,87% 92%,68% 92%,68% 100%,32% 100%,32% 94%,16% 94%,16% 82%,2% 82%,2% 64%,9% 64%,9% 48%,0 48%,0 33%,9% 33%,9% 20%,17% 20%); }
+.pixel-token-frame[data-shape="nautilus"] { --outline: polygon(23% 2%,57% 2%,57% 8%,76% 8%,76% 17%,88% 17%,88% 30%,96% 30%,96% 43%,100% 43%,100% 69%,92% 69%,92% 84%,79% 84%,79% 94%,61% 94%,61% 100%,34% 100%,34% 94%,17% 94%,17% 83%,7% 83%,7% 67%,0 67%,0 38%,7% 38%,7% 24%,14% 24%,14% 13%,23% 13%); }
+.pixel-token-frame[data-shape="sea-wave"] { --outline: polygon(23% 5%,41% 5%,41% 0,69% 0,69% 7%,82% 7%,82% 17%,94% 17%,94% 31%,100% 31%,100% 57%,89% 57%,89% 68%,97% 68%,97% 80%,84% 80%,84% 90%,67% 90%,67% 100%,41% 100%,41% 94%,27% 94%,27% 85%,14% 85%,14% 75%,3% 75%,3% 62%,0 62%,0 35%,12% 35%,12% 23%,4% 23%,4% 12%,23% 12%); }
+.pixel-token-frame[data-shape="star-fall"] { --outline: polygon(46% 0,54% 0,54% 10%,61% 10%,61% 19%,70% 19%,70% 11%,88% 11%,88% 29%,81% 29%,81% 38%,90% 38%,90% 46%,100% 46%,100% 54%,90% 54%,90% 62%,81% 62%,81% 71%,88% 71%,88% 89%,70% 89%,70% 81%,61% 81%,61% 90%,54% 90%,54% 100%,46% 100%,46% 90%,39% 90%,39% 81%,30% 81%,30% 89%,12% 89%,12% 71%,19% 71%,19% 62%,10% 62%,10% 54%,0 54%,0 46%,10% 46%,10% 38%,19% 38%,19% 29%,12% 29%,12% 11%,30% 11%,30% 19%,39% 19%,39% 10%,46% 10%); }
+.pixel-token-frame[data-shape="visor"] { --outline: polygon(7% 7%,25% 7%,25% 2%,75% 2%,75% 7%,93% 7%,93% 17%,100% 17%,100% 61%,95% 61%,95% 77%,89% 77%,89% 87%,74% 87%,74% 98%,26% 98%,26% 87%,11% 87%,11% 77%,5% 77%,5% 61%,0 61%,0 17%,7% 17%); }
+.pixel-token-frame[data-shape="antenna"] { --outline: polygon(28% 7%,38% 7%,38% 0,45% 0,45% 10%,55% 10%,55% 0,62% 0,62% 7%,72% 7%,72% 15%,88% 15%,88% 29%,96% 29%,96% 43%,100% 43%,100% 57%,96% 57%,96% 71%,88% 71%,88% 85%,72% 85%,72% 93%,62% 93%,62% 100%,55% 100%,55% 90%,45% 90%,45% 100%,38% 100%,38% 93%,28% 93%,28% 85%,12% 85%,12% 71%,4% 71%,4% 57%,0 57%,0 43%,4% 43%,4% 29%,12% 29%,12% 15%,28% 15%); }
+.pixel-token-frame[data-shape="mecha"] { --outline: polygon(13% 1%,29% 1%,29% 11%,43% 11%,43% 5%,57% 5%,57% 11%,71% 11%,71% 1%,87% 1%,87% 19%,96% 19%,96% 31%,100% 31%,100% 58%,94% 58%,94% 71%,79% 71%,79% 85%,87% 85%,87% 93%,68% 93%,68% 100%,32% 100%,32% 93%,13% 93%,13% 85%,21% 85%,21% 71%,6% 71%,6% 58%,0 58%,0 31%,4% 31%,4% 19%,13% 19%); }
+.pixel-token-frame[data-shape="pulse"] { --outline: polygon(20% 3%,41% 3%,41% 9%,57% 9%,57% 1%,77% 1%,77% 14%,90% 14%,90% 28%,100% 28%,100% 52%,94% 52%,94% 65%,99% 65%,99% 79%,87% 79%,87% 93%,67% 93%,67% 100%,46% 100%,46% 91%,29% 91%,29% 97%,12% 97%,12% 82%,1% 82%,1% 61%,7% 61%,7% 48%,0 48%,0 33%,12% 33%,12% 19%,20% 19%); }
+.pixel-token-frame[data-shape="crypt"] { --outline: polygon(28% 0,72% 0,72% 7%,84% 7%,84% 17%,95% 17%,95% 30%,100% 30%,100% 62%,92% 62%,92% 75%,82% 75%,82% 84%,73% 84%,73% 98%,59% 98%,59% 93%,53% 93%,53% 100%,47% 100%,47% 93%,41% 93%,41% 98%,27% 98%,27% 84%,18% 84%,18% 75%,8% 75%,8% 62%,0 62%,0 30%,5% 30%,5% 17%,16% 17%,16% 7%,28% 7%); }
+.pixel-token-frame[data-shape="drake"] { --outline: polygon(0 3%,14% 3%,14% 13%,29% 13%,29% 21%,42% 21%,42% 12%,58% 12%,58% 21%,71% 21%,71% 13%,86% 13%,86% 3%,100% 3%,100% 31%,92% 31%,92% 48%,98% 48%,98% 66%,86% 66%,86% 77%,73% 77%,73% 87%,61% 87%,61% 94%,55% 94%,55% 100%,45% 100%,45% 94%,39% 94%,39% 87%,27% 87%,27% 77%,14% 77%,14% 66%,2% 66%,2% 48%,8% 48%,8% 31%,0 31%); }
+.pixel-token-frame[data-decoration="masonry"]::after {
+  background:
+    repeating-linear-gradient(90deg, var(--frame-accent) 0 9%, transparent 9% 17%) 50% 12% / 58% 7% no-repeat,
+    repeating-linear-gradient(90deg, var(--frame-accent) 0 9%, transparent 9% 17%) 50% 88% / 58% 7% no-repeat,
+    repeating-linear-gradient(var(--frame-ink) 0 12%, transparent 12% 26%) 8% 50% / 12% 48% no-repeat,
+    repeating-linear-gradient(var(--frame-ink) 0 12%, transparent 12% 26%) 92% 50% / 12% 48% no-repeat;
+}
+.pixel-token-frame[data-decoration="bolts"]::after {
+  background:
+    linear-gradient(var(--frame-glint) 0 0) 20% 19% / 9% 9% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 25% 21% / 13% 13% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 75% 17% / 9% 9% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 79% 21% / 13% 13% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 20% 77% / 9% 9% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 25% 81% / 13% 13% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 75% 77% / 9% 9% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 79% 81% / 13% 13% no-repeat;
+}
+.pixel-token-frame[data-decoration="etching"]::after {
+  background:
+    linear-gradient(var(--frame-glint) 0 0) 50% 7% / 32% 4% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 50% 13% / 17% 5% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 50% 87% / 17% 5% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 50% 93% / 32% 4% no-repeat,
+    repeating-linear-gradient(0deg, var(--frame-accent) 0 9%, transparent 9% 23%) 11% 50% / 6% 50% no-repeat,
+    repeating-linear-gradient(0deg, var(--frame-accent) 0 9%, transparent 9% 23%) 89% 50% / 6% 50% no-repeat;
+}
+.pixel-token-frame[data-decoration="shards"]::after {
+  background: repeating-conic-gradient(from -8deg, var(--frame-glint) 0deg 7deg,
+    var(--frame-accent) 7deg 17deg, transparent 17deg 44deg, var(--frame-light) 44deg 47deg, transparent 47deg 60deg);
+  mask: radial-gradient(circle closest-side, transparent 82%, #000 83% 99%, transparent 101%);
+}
+.pixel-token-frame[data-decoration="beacons"]::after {
+  background:
+    linear-gradient(var(--frame-glint) 0 0) 50% 7% / 11% 11% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 50% 93% / 11% 11% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 8% 50% / 10% 10% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 92% 50% / 10% 10% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 16% 24% / 8% 8% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 84% 24% / 8% 8% no-repeat;
+}
+.pixel-token-frame[data-decoration="rays"]::after {
+  background:
+    repeating-linear-gradient(90deg, var(--frame-accent) 0 6%, transparent 6% 13%) 50% 8% / 69% 13% no-repeat,
+    repeating-linear-gradient(90deg, var(--frame-accent) 0 6%, transparent 6% 13%) 50% 92% / 69% 13% no-repeat,
+    repeating-linear-gradient(0deg, var(--frame-glint) 0 6%, transparent 6% 16%) 6% 50% / 12% 60% no-repeat,
+    repeating-linear-gradient(0deg, var(--frame-glint) 0 6%, transparent 6% 16%) 94% 50% / 12% 60% no-repeat;
+}
+.pixel-token-frame[data-decoration="links"]::after {
+  background:
+    repeating-linear-gradient(90deg, var(--frame-accent) 0 9%, transparent 9% 16%) 50% 8% / 55% 8% no-repeat,
+    repeating-linear-gradient(90deg, var(--frame-accent) 0 9%, transparent 9% 16%) 50% 92% / 55% 8% no-repeat,
+    repeating-linear-gradient(0deg, var(--frame-glint) 0 9%, transparent 9% 16%) 11% 50% / 8% 52% no-repeat,
+    repeating-linear-gradient(0deg, var(--frame-glint) 0 9%, transparent 9% 16%) 89% 50% / 8% 52% no-repeat;
+  box-shadow: inset 0 0 0 2px var(--frame-ink);
+}
+.pixel-token-frame[data-decoration="weave"]::after {
+  background: repeating-conic-gradient(var(--frame-accent) 0% 25%, transparent 0% 50%) 0 0 / 18% 18%;
+  mask: radial-gradient(circle closest-side, transparent 81%, #000 81% 99%, transparent 99%);
+  opacity: .68;
+}
+.pixel-token-frame[data-decoration="petal-pins"]::after {
+  background:
+    linear-gradient(var(--frame-glint) 0 0) 50% 8% / 9% 19% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 50% 11% / 21% 8% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 50% 92% / 9% 19% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 50% 89% / 21% 8% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 11% 50% / 19% 8% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 8% 50% / 8% 19% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 89% 50% / 19% 8% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 92% 50% / 8% 19% no-repeat;
+}
+.pixel-token-frame[data-decoration="circuits"]::after {
+  background:
+    linear-gradient(var(--frame-glint) 0 0) 50% 7% / 34% 4% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 33% 9% / 6% 12% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 66% 9% / 6% 12% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 50% 93% / 34% 4% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 33% 91% / 6% 12% no-repeat,
+    linear-gradient(var(--frame-accent) 0 0) 66% 91% / 6% 12% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 9% 50% / 9% 16% no-repeat,
+    linear-gradient(var(--frame-glint) 0 0) 91% 50% / 9% 16% no-repeat;
+}
 .token:has(.token-secret) .pixel-token-frame { opacity: .55; }
 #token-frame-picker summary { cursor: pointer; color: var(--text); }
-#token-frame-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 5px; margin-top: 8px; }
-#token-frame-options button { position: relative; min-height: 44px; }
-#token-frame-options .pixel-token-frame { width: 31px; height: 31px; margin: auto; }
+.token-frame-tools {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.token-frame-tools input { width: 100%; padding: 5px 7px; }
+#token-frame-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#token-frame-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  align-content: start;
+  gap: 5px;
+  max-height: min(247px, 34vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-top: 5px;
+  padding: 4px;
+}
+#token-frame-options button { position: relative; min-height: 45px; }
+#token-frame-options .pixel-token-frame { width: 34px; height: 34px; margin: auto; }
 #token-frame-options button[aria-pressed="true"] { border-color: var(--mint); outline: 1px solid var(--mint); }
 #editor { max-height: 90vh; overflow: auto; }
 #story-cards .story-free-text { width: max-content; max-width: 490px; padding: 0; background: transparent; border: 0; box-shadow: none; }

@@ -9,8 +9,12 @@ const fields = {
 const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'playerGrid', 'tokenNames', 'tokenNameSize',
   'rotation', 'diagonals', 'gridType', 'gridEven'];
 const sameCell = (a, b) => a === b || a?.col === b?.col && a?.row === b?.row;
+const sameNameColor = (a, b) => a === b || a && b && typeof a === 'object' && typeof b === 'object' &&
+  a.from === b.from && a.to === b.to;
 const sameToken = (a, b) => sameCell(a, b) && Boolean(a?.hidden) === Boolean(b?.hidden) &&
-  (a?.elevation ?? 0) === (b?.elevation ?? 0) && a?.visionFeet === b?.visionFeet && a?.tokenFrame === b?.tokenFrame;
+  (a?.elevation ?? 0) === (b?.elevation ?? 0) && a?.visionFeet === b?.visionFeet && a?.tokenFrame === b?.tokenFrame &&
+  a?.nameDisplay === b?.nameDisplay && a?.nameSize === b?.nameSize && a?.nameText === b?.nameText &&
+  sameNameColor(a?.nameColor, b?.nameColor);
 const tokensById = tokens => new Map(tokens.map(token => [token.combatantId, token]));
 
 function tokenChanges(before, after) {

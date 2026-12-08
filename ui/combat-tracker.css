@@ -1,0 +1,196 @@
+.combat .combat-content { gap: 7px; padding: 8px; }
+.combat .slot-bar > button { flex: 0 0 28px; min-height: 27px; padding-inline: 3px; }
+.combat .combat-toolbar { flex: 0 0 auto; align-items: center; gap: 5px 8px; }
+.combat .combat-flow { flex: 1 1 auto; min-width: 0; gap: 5px; }
+.combat .combat-utilities { flex: 0 0 auto; gap: 3px; margin-inline-start: auto; }
+.combat-utilities > button { position: relative; min-width: 27px; padding: 2px 4px; }
+.combat-more { font-size: 15px; font-weight: 750; line-height: 1; }
+#round { display: inline-flex; gap: 4px; align-items: baseline; font-variant-numeric: tabular-nums; }
+#round-progress { color: var(--muted); font-weight: 500; }
+#toggle-combat-filter[aria-expanded="true"], #toggle-combat-filter[data-filtering],
+.combat button[aria-expanded="true"]:is([data-combat-popover], .hp-readout) {
+  border-color: var(--mint);
+  color: var(--text);
+  background: var(--raised);
+}
+.combat .combat-search { grid-template-columns: minmax(0, 1fr) minmax(0, 36%) 27px; gap: 4px; }
+.combat-search > button { padding: 2px 4px; }
+.combat-actions { align-items: center; gap: 5px; }
+.combat-actions > button { min-height: 29px; white-space: nowrap; padding: 4px 8px; }
+.combat-actions .add-button { border-style: solid; color: var(--text); text-align: center; }
+.combat-actions .compact-label { display: none; }
+.combat .combat-list { min-block-size: 64px; gap: 4px; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.combat-list:focus-visible { outline: 1px solid var(--mint); outline-offset: 1px; }
+.combat-list .empty-state { min-height: 88px; }
+
+#combat-list {
+  --roster-avatar: 30px;
+  --roster-name: 13px;
+  --roster-pad: 6px;
+  --roster-control: 25px;
+}
+#combat-list[data-roster-density="compact"] {
+  --roster-avatar: 24px;
+  --roster-name: 12px;
+  --roster-pad: 3px;
+  --roster-control: 23px;
+}
+#combat-list[data-roster-density="large"] {
+  --roster-avatar: 38px;
+  --roster-name: 15px;
+  --roster-pad: 8px;
+  --roster-control: 27px;
+}
+#combat-list .combat-card {
+  position: relative;
+  padding: var(--roster-pad) 6px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid transparent;
+  border-radius: 6px;
+  background: var(--wood);
+  color: var(--text);
+  box-shadow: none;
+  opacity: 1;
+}
+#combat-list .combat-card:hover { background: var(--raised); }
+#combat-list .combat-card.active-turn {
+  border-color: var(--mint);
+  background: color-mix(in srgb, var(--panel), var(--mint) 13%);
+}
+#combat-list .combat-main {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+#combat-list .combat-card :is(.avatar, .portrait-button) {
+  inline-size: var(--roster-avatar);
+  block-size: var(--roster-avatar);
+  border-radius: 4px;
+}
+#combat-list .avatar { font-size: max(14px, calc(var(--roster-avatar) * .55)); }
+#combat-list .portrait-button:focus-visible { outline-offset: 1px; }
+#combat-list .combat-name {
+  display: block;
+  font-size: calc(var(--roster-name) + var(--reading-step, 0px));
+  font-weight: 680;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#combat-list[data-roster-density="large"] .combat-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#combat-list .combat-meta {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: calc(10px + var(--reading-step, 0px));
+}
+.combat-order {
+  min-width: 1.5em;
+  color: var(--muted);
+  text-align: center;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.combat-card.active-turn .combat-order { color: var(--text); font-weight: 750; }
+.combat-card.dead .avatar { filter: grayscale(.85); opacity: .8; }
+.combat-vitals { min-width: 44px; display: grid; align-content: center; gap: 2px; }
+#combat-list .combat-vitals .hp-readout {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  padding: 1px 2px;
+  font: 700 calc(var(--roster-name) + var(--reading-step, 0px))/1.2 var(--ui-font);
+  text-align: end;
+}
+#combat-list .combat-vitals .hp-readout:is(:hover, [aria-expanded="true"]) { border-color: var(--line); background: var(--panel); }
+#combat-list .hp-readout small { font-size: .79em; color: var(--muted); }
+#combat-list .hp-readout[data-pixel-icon] { --icon-size: 13px; }
+#combat-list .hp-bar { block-size: 3px; margin: 0 2px; border-radius: 3px; background: var(--inset); }
+#combat-list .hp-bar > div { background: var(--mint); border-radius: inherit; }
+#combat-list [data-health="low"] .hp-bar > div { background: #d97764; }
+#combat-list [data-health="zero"] .hp-bar { background: color-mix(in srgb, #cc564e, var(--inset) 57%); }
+.combat-row-actions { display: flex; align-items: center; gap: 2px; }
+#combat-list .combat-row-actions > button {
+  min-inline-size: var(--roster-control);
+  min-block-size: var(--roster-control);
+  padding: 2px 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--text);
+  white-space: nowrap;
+}
+#combat-list .combat-row-actions > button:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--line);
+  background: var(--panel);
+}
+#combat-list .initiative-value { min-inline-size: 34px; font-variant-numeric: tabular-nums; }
+#combat-list .condition-button { font-variant-numeric: tabular-nums; font-size: 10px; }
+#combat-list .to-map[data-token-remove] { color: var(--mint); background: color-mix(in srgb, var(--inset), var(--mint) 13%); }
+.combat-status, .combat-status .card-conditions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+}
+.combat-status { margin: 4px 0 0 calc(var(--roster-avatar) + 32px); }
+.combat-status .card-conditions { margin: 0; }
+.combat-status .combat-resource { margin: 0; padding: 1px 4px; }
+#combat-list[data-roster-density="compact"] :is(.combat-status, .combat-meta) { display: none; }
+
+.combat-popover:popover-open {
+  position: fixed;
+  inset: auto;
+  display: grid;
+  width: max-content;
+  max-width: min(318px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  gap: 5px;
+  margin: 0;
+  padding: 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px #0006;
+  font-size: 12px;
+}
+.combat-popover [hidden] { display: none; }
+.combat-popover :is(button, input, select) { min-height: 28px; padding: 4px 6px; }
+.combat-popover .hp-form { display: flex; align-items: stretch; gap: 5px; }
+.combat-popover .hp-form input { width: 120px; min-width: 0; flex: 1; }
+.combat-popover .quick-hp { justify-content: flex-start; }
+.combat-popover strong { padding: 2px 4px; overflow-wrap: anywhere; }
+.combat-command-menu > button, #combat-hp-edit { text-align: start; }
+#combatant-remove { border-top-color: var(--line); }
+#combat-view-menu p { max-inline-size: 226px; color: var(--muted); line-height: 1.35; }
+#open-combat-utilities.event-pending::after { top: -4px; inset-inline-end: -4px; }
+
+@container combat (width <= 470px) {
+  .combat-turn-actions .control-label { display: none; }
+  .combat-turn-actions .compact-label { display: inline; }
+}
+@container combat (width <= 400px) {
+  .combat-actions .add-button .control-label { display: inline; }
+  .combat-actions #open-combat-add-menu > span { display: none; }
+  .combat-actions #open-combat-add-menu::before { margin: 0; }
+  #combat-list .combat-main { gap: 4px; }
+  #combat-list .combat-order { display: none; }
+  #combat-list .combat-main { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .combat-status { margin-inline-start: calc(var(--roster-avatar) + 4px); }
+}
+@container combat (width <= 275px) {
+  .combat .combat-flow { flex: 1 1 100%; }
+  .combat .combat-utilities { margin-inline-start: 0; }
+  .combat-actions .add-button .control-label { display: none; }
+  .combat-actions .add-button .compact-label { display: inline; }
+  #combat-list .combat-main { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #combat-list .combat-row-actions { grid-column: 2 / -1; justify-self: end; }
+}

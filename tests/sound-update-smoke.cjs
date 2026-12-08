@@ -48,6 +48,7 @@ async function main() {
     const sheet = JSON.stringify({ jsonType: 'character', data: { name: { value: 'Страж' },
       vitality: { 'hp-current': { value: 7 }, 'hp-max': { value: 18 } } } });
     await app.evaluate(({ clipboard }, sheet) => clipboard.writeText(sheet), sheet);
+    await page.click('#open-combat-add-menu');
     await page.click('#open-library');
     await page.click('#library-paste-lss');
     await expect(page.locator('#editor-title')).toHaveText('Импорт в заготовки');
@@ -71,6 +72,7 @@ async function main() {
     await expect(page.locator('#library-list')).toContainText('Страж');
     await page.click('#library-dialog [data-close-dialog]');
     await app.evaluate(({ clipboard }, sheet) => clipboard.writeText(sheet.replace('Страж', 'Мира')), sheet);
+    await page.click('#open-combat-add-menu');
     await page.click('#paste-lss');
     await expect(page.locator('#editor-title')).toHaveText('Импорт в трекер');
     await copyPng();
@@ -104,6 +106,7 @@ async function main() {
     const state = await page.evaluate(async () => (await dm.init()).state);
     assert.equal(state.library[0].movementSound, 'armor');
     assert.ok(state.library[0].image && state.combatants[0].image);
+    await page.click('#open-combat-utilities');
     await page.click('#open-round-events');
     await page.fill('#round-event-form [name="round"]', '1');
     await page.fill('#round-event-form [name="title"]', 'Страж у двери');
@@ -123,6 +126,7 @@ async function main() {
     await expect(page.locator('#round-events-list')).toContainText('Страж у двери');
     await page.click('#round-events-dialog [data-close-dialog]');
     await page.click('#next-turn');
+    await page.click('#open-combat-utilities');
     await page.click('#open-round-events');
     await page.getByRole('button', { name: 'Запустить', exact: true }).click();
     await expect(page.locator('#round-events-list')).toContainText('Выполнено');

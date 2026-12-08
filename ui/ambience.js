@@ -156,15 +156,15 @@ const ambience = (() => {
       renderPreferences();
     }
 
-    function showWelcome() {
+    function showWelcome(playJingle = true) {
       get('welcome-art-image').src = welcomeIllustration().image;
       openDialog(welcome.id);
-      if (preferences.sound) playSound();
+      if (playJingle && preferences.sound) playSound();
     }
 
     get('screen-settings').hidden = false;
     get('screen-settings').onclick = () => openDialog(settings.id);
-    get('preview-welcome').onclick = () => { closeDialog(settings); showWelcome(); };
+    get('preview-welcome').onclick = event => { closeDialog(settings); showWelcome(event.isTrusted); };
     options.forEach(input => {
       input.onchange = () => setPreference(input.dataset.screenOption, input.checked);
     });

@@ -70,7 +70,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     if (event.target.closest('.map-workbench-menu button')) closeGroup();
   });
   document.addEventListener('pointerdown', event => {
-    if (openGroup && !bar.contains(event.target)) closeGroup();
+    if (openGroup && !bar.contains(event.target) && !event.target.closest('#tutorial-guide')) closeGroup();
   }, true);
   addEventListener('resize', () => closeGroup());
 

@@ -5,6 +5,7 @@ const { writeJSON } = require('./campaigns.cjs');
 const bitrates = [128, 192, 320];
 const musicModes = ['library', 'folder', 'copy'];
 const modes = ['window', 'fullscreen'];
+const combatDensities = ['fit', 'compact', 'normal', 'large'];
 const mp3Name = /^[a-f0-9-]{36}\.mp3$/i;
 const absolute = value => typeof value === 'string' && path.isAbsolute(value);
 const bitrate = value => bitrates.includes(value) ? value : 192;
@@ -13,6 +14,7 @@ function normalize(value = {}) {
   const bounds = value.bounds;
   return {
     startMode: modes.includes(value.startMode) ? value.startMode : 'window',
+    combatDensity: combatDensities.includes(value.combatDensity) ? value.combatDensity : 'normal',
     hideNewTokens: value.hideNewTokens !== false,
     randomTokenFrames: value.randomTokenFrames !== false,
     bitrate: bitrate(value.bitrate),
@@ -62,4 +64,4 @@ function exportedName(title, asset) {
   return `${safe || 'Трек'} — ${asset.slice(0, 8)}.mp3`;
 }
 
-module.exports = { createDesktopSettings, modes, musicModes, bitrate, exportedName };
+module.exports = { createDesktopSettings, modes, combatDensities, musicModes, bitrate, exportedName };

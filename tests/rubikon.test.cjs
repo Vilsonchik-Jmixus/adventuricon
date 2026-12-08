@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { activeView, initialState, migrateState, reducer } = require('../electron/model.cjs');
 const { rememberMapAction, undoMapAction } = require('../electron/map-history.cjs');
 const { createDesktopSettings, exportedName } = require('../electron/desktop-settings.cjs');
-const { createCampaignStore, encodeCampaign } = require('../electron/campaigns.cjs');
+const { createCampaignStore, encodeCampaign, writeJSON } = require('../electron/campaigns.cjs');
 const Geometry = require('../ui/map-geometry.js');
 const TokenStyle = require('../ui/token-style.js');
 
@@ -64,6 +64,73 @@ test('group moves stop individual tokens at a wall and undo as a single map acti
   assert.ok(activeView(state).combatants.every(actor => actor.durations.invisible === 2));
   apply('token:effect', { ids: [guard, mira], effect: 'invisible', mode: 'remove' });
   assert.ok(activeView(state).combatants.every(actor => !actor.conditions.includes('invisible')));
+});
+
+test('placed token labels persist per map and leave previous defaults intact', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'adv-token-labels-'));
+  t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const store = createCampaignStore(root), { file } = store.load('main');
+  let state = initialState();
+  const apply = (type, payload) => { state = reducer(state, { type, payload }); };
+  const settings = payload => apply('token:settings', { id: actor, ...payload });
+  const placed = () => activeView(state).tokens[0];
+  apply('combatant:add', { name: 'Мира' });
+  const actor = activeView(state).combatants[0].id, firstMap = state.activeMapId;
+  apply('map:settings', { tokenNames: 'hover', tokenNameSize: 17 });
+  apply('token:add', { id: actor, col: 2, row: 3 });
+  assert.deepEqual(migrateState(JSON.parse(encodeCampaign(state))).boards[0].tokens[0], placed());
+  const color = { from: ' #AABBCC ', to: '#FF9944', unused: 'ignored' };
+  settings({ nameDisplay: 'always', nameSize: 42, nameText: '  ' + 'М'.repeat(102) + '  ', nameColor: color });
+  color.from = '#000000';
+  const label = { nameDisplay: 'always', nameSize: 36, nameText: 'М'.repeat(100),
+    nameColor: { from: '#aabbcc', to: '#ff9944' } };
+  assert.deepEqual(placed(), { combatantId: actor, col: 2, row: 3, ...label });
+  settings({ nameDisplay: 'sometimes', nameSize: '10', nameText: { title: 'Нет' }, nameColor: { from: '#000000', to: 'invalid' } });
+  assert.deepEqual(placed().nameColor, label.nameColor);
+  assert.equal(placed().nameText, label.nameText);
+  assert.equal(placed().nameSize, label.nameSize);
+  assert.equal(placed().nameDisplay, label.nameDisplay);
+  apply('map:create', { title: 'Мост' });
+  apply('token:add', { id: actor, col: 1, row: 1 });
+  assert.equal(placed().nameDisplay, undefined);
+  settings({ nameDisplay: 'off', nameColor: 'rainbow', nameSize: -4 });
+  assert.equal(placed().nameSize, 9);
+  assert.equal(placed().nameColor, 'rainbow');
+  apply('map:select', { id: firstMap });
+  writeJSON(file, state, encodeCampaign);
+  state = createCampaignStore(root).load('main').state;
+  assert.deepEqual(placed(), { combatantId: actor, col: 2, row: 3, ...label });
+  assert.equal(activeView(state).combatants[0].name, 'Мира');
+  assert.equal(activeView(state).map.tokenNames, 'hover');
+  assert.equal(activeView(state).map.tokenNameSize, 17);
+  assert.equal(state.boards[1].tokens[0].nameDisplay, 'off');
+  settings({ nameDisplay: null, nameSize: null, nameText: '  ', nameColor: null });
+  assert.deepEqual(placed(), { combatantId: actor, col: 2, row: 3 });
+  const malformed = JSON.parse(encodeCampaign(state));
+  Object.assign(malformed.boards[0].tokens[0], { nameDisplay: false, nameSize: [], nameText: {}, nameColor: ['#aabbcc', '#ff9944'] });
+  assert.deepEqual(migrateState(malformed).boards[0].tokens[0], placed());
+});
+
+test('map undo tracks each token label override and compares gradient stops by value', () => {
+  let state = initialState();
+  const apply = (type, payload) => { state = reducer(state, { type, payload }); };
+  apply('combatant:add', {});
+  const actor = activeView(state).combatants[0].id;
+  apply('token:add', { id: actor, col: 1, row: 2 });
+  apply('token:settings', { id: actor, nameColor: '#123ABC' });
+  const original = state.boards[0];
+  assert.equal(original.tokens[0].nameColor, '#123abc');
+  for (const [field, value] of Object.entries({
+    nameDisplay: 'hover', nameSize: 21, nameText: 'Проводник', nameColor: { from: '#123abc', to: '#ff44aa' },
+  })) {
+    const action = { type: 'token:settings', payload: { id: actor, [field]: value } };
+    const edited = reducer(state, action);
+    const undo = rememberMapAction(action, original, edited.boards[0]);
+    assert.ok(undo, field);
+    assert.deepEqual(undoMapAction(edited, undo).boards[0].tokens, original.tokens, field);
+    const repeated = reducer(edited, action);
+    assert.equal(rememberMapAction(action, edited.boards[0], repeated.boards[0]), null, field);
+  }
 });
 
 test('the group planner keeps hex spacing and gives the same answer when only the anchor changes', () => {

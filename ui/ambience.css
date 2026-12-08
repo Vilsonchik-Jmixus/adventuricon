@@ -115,8 +115,27 @@
 .welcome-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .welcome-actions .primary-button { padding: 9px 12px; }
 .welcome-actions .primary-button span { margin-left: 6px; }
-#welcome-sound { min-width: 105px; padding: 8px 7px; color: #e2bb91; }
-#welcome-sound[aria-pressed="false"] { color: #c3aa93; }
+.welcome-preferences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 13px;
+}
+#welcome-dialog .welcome-preferences button {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+}
+#welcome-dialog .welcome-preferences button:is(:hover, [aria-pressed="true"]) {
+  border-color: var(--mint);
+  color: var(--text);
+  background: var(--raised);
+}
+#welcome-window-mode-label { font-weight: 700; }
 
 #screen-settings-dialog[open] { animation: welcome-enter 190ms ease-out both; }
 .screen-options { display: grid; gap: 10px; margin: 15px 0 18px; }

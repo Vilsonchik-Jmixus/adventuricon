@@ -232,6 +232,7 @@ function createSoundTools({ retro, api, result, openDialog, toast }) {
     return true;
   }
   document.addEventListener('click', event => {
+    if (!event.isTrusted && document.documentElement.hasAttribute('data-tutorial-opening')) return;
     const button = event.target.closest('button');
     if (!button || button.disabled || button.closest('#sound-pad, #sound-options') || button.id === 'sound-preview-step' ||
         button.matches('#dice-form [type=submit]') ||

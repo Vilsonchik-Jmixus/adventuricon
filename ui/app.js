@@ -43,12 +43,21 @@ const galleryURL = (entry, thumbnail = false) => entry.source === 'location'
 const mapArtwork = createMapArtwork($('map-image'), $('map-art-tiles'), () => { if (state) renderMap(); });
 const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const mapDistance = value => RulesProfile.distance(value, state?.rules);
+const combatTracker = !detachedPanel || detachedPanel === 'combat' ? createCombatTracker({
+  onOpenActorMenu: fillCombatPopover,
+  onDensityChange: async value => {
+    const response = await result(api.desktopSettings({ combatDensity: value }));
+    combatTracker.setDensity(response?.preferences?.combatDensity ?? desktopPreferences?.combatDensity);
+  },
+  refreshRemote: syncRemoteBounds,
+}) : null;
 function toast(message) { $('toast').textContent = message; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500); }
 async function result(promise) { const value = await promise; if (value?.error) toast(value.error); return value; }
 const currentContext = () => ({ expectedBattleId: state?.activeBattleId, expectedMapId: state?.activeMapId, expectedCampaignId: campaignId });
 const dispatch = (type, payload = {}, context = currentContext()) => result(api.dispatch(type, { ...payload, ...context }));
 const mirrorMap = (preview, mapId = state.activeMapId) => api.mirrorMap({ ...preview, mapId, campaignId });
 function openDialog(id) {
+  combatTracker?.close(true);
   const dice = $('dice-menu');
   if (dice.matches(':popover-open')) dice.hidePopover();
   $(id).showModal();
@@ -199,44 +208,54 @@ function rollText(c) {
   return `d20 ${roll.die} ${roll.bonus >= 0 ? '+' : '−'} ${Math.abs(roll.bonus)} = ${c.initiative}`;
 }
 const combatCardCache = new WeakMap();
-function combatCard(c, placed, index, count, acted) {
+function combatCard(c, placed, index, acted) {
   const rules = state.rules;
   const active = state.turn === c.id, completed = acted.has(c.id);
-  const first = index === 0, last = index + 1 === count;
   const cached = combatCardCache.get(c);
   if (cached && cached.campaignId === campaignId && cached.rules === rules && cached.placed === placed &&
-      cached.active === active && cached.completed === completed && cached.first === first && cached.last === last) return cached.html;
+      cached.active === active && cached.completed === completed && cached.index === index) return cached.html;
   const { health, resource } = rules;
   const healthLabel = escapeHTML(health);
+  const name = escapeHTML(c.name);
   const bonus = c.role !== 'enemy' && c.initiativeBonus !== 0 ? `Иниц. ${c.initiativeBonus > 0 ? '+' : ''}${c.initiativeBonus}` : '';
-  const details = [combatRoles[c.role], rollText(c), bonus, active && 'Ходит сейчас',
-    completed && 'Ход завершён'].filter(Boolean);
-  const html = `<article class="combat-card ${active ? 'active-turn' : ''} ${c.hp === 0 ? 'dead' : ''}" data-id="${c.id}" draggable="true">
-    <div class="combat-main">${combatPortrait(c)}<div class="combat-details">
-      <strong class="combat-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</strong>
-      <div class="combat-meta" title="${escapeHTML(details.join(' · '))}">${escapeHTML(details.join(' · '))}</div>
-    </div><div class="queue-arrows">
-      <button type="button" class="card-menu" data-order-id="${c.id}" data-order-delta="-1" aria-label="Выше в очереди: ${escapeHTML(c.name)}" ${first ? 'disabled' : ''} data-pixel-icon="turn"></button>
-      <button type="button" class="card-menu" data-order-id="${c.id}" data-order-delta="1" aria-label="Ниже в очереди: ${escapeHTML(c.name)}" ${last ? 'disabled' : ''} data-pixel-icon="turn"></button>
-    </div><button type="button" class="hp-readout" data-pixel-icon="heart" data-edit="${c.id}" title="Изменить ${healthLabel}">${c.hp}<small> / ${c.maxHp}</small></button></div>
-    <div class="hp-bar"><div style="width:${c.hp / c.maxHp * 100}%"></div></div>
-    ${resource && c.maxResource > 0 ? `<button type="button" class="quiet combat-resource" data-edit="${c.id}" data-pixel-icon="shield">${escapeHTML(resource)} · ${c.resource} / ${c.maxResource}</button>` : ''}
-    <div class="combat-bottom">
-      <form class="hp-form" data-id="${c.id}"><input aria-label="Изменение ${healthLabel} ${escapeHTML(c.name)}" placeholder="−7 / +5" maxlength="12"><button title="Применить ${healthLabel}" data-pixel-icon="check"></button></form>
-      <button class="to-map" ${placed ? `data-token-remove="${c.id}" title="Убрать с карты · Shift + щелчок показывает жетон"` : `data-token-add="${c.id}" title="Выбрать клетку на карте"`} data-pixel-icon="${placed ? 'check' : 'token'}">${placed ? 'На карте' : 'На карту'}</button>
-      <button class="card-menu condition-button" data-conditions="${c.id}" title="Состояния" aria-label="Состояния ${escapeHTML(c.name)}" data-pixel-icon="shield"></button>
-      <button class="card-menu initiative-value" data-initiative="${c.id}" title="Вписать инициативу" aria-label="Инициатива ${escapeHTML(c.name)}" data-pixel-icon="${c.role === 'enemy' ? 'pen' : 'dice'}">${c.initiative ?? '—'}</button>
-      ${c.role === 'enemy' ? `<button class="card-menu initiative-icon" data-roll-actor="${c.id}" title="Бросить инициативу" aria-label="Бросить инициативу ${escapeHTML(c.name)}" data-pixel-icon="dice"></button>` : ''}
-      <button class="card-menu" data-edit="${c.id}" title="Редактировать участника" aria-label="Редактировать участника" data-pixel-icon="pen"></button>
-      <button class="card-menu" data-duplicate="${c.id}" title="Дублировать" data-pixel-icon="copy"></button>
-      <button class="card-menu" data-remove="${c.id}" title="Удалить" data-pixel-icon="trash"></button>
+  const initiative = escapeHTML(rollText(c));
+  const details = escapeHTML([active && 'Сейчас', combatRoles[c.role], bonus, completed && 'Сходил'].filter(Boolean).join(' · '));
+  const hpPercent = c.hp / c.maxHp * 100;
+  const html = `<article class="combat-card ${active ? 'active-turn' : ''} ${c.hp === 0 ? 'dead' : ''}" data-id="${c.id}" data-role="${escapeHTML(c.role)}" ${active ? 'aria-current="true"' : ''} draggable="true">
+    <div class="combat-main">
+      <span class="combat-order" title="Место в очереди">${index + 1}</span>
+      ${combatPortrait(c)}
+      <div class="combat-details">
+        <strong class="combat-name" title="${name}">${name}</strong>
+        <div class="combat-meta" title="${details}">${details}</div>
+      </div>
+      <div class="combat-vitals" data-health="${c.hp === 0 ? 'zero' : hpPercent <= 30 ? 'low' : 'ok'}">
+        <button type="button" class="hp-readout" data-pixel-icon="heart" data-hp-action="${c.id}" data-combat-popover="combat-hp-popover"
+          aria-expanded="false" aria-haspopup="dialog" aria-controls="combat-hp-popover" aria-label="${healthLabel} ${name}, ${c.hp} из ${c.maxHp}"
+          title="Изменить ${healthLabel}">${c.hp}<small> / ${c.maxHp}</small></button>
+        <div class="hp-bar" aria-hidden="true"><div style="width:${hpPercent}%"></div></div>
+      </div>
+      <div class="combat-row-actions">
+        <button type="button" class="card-menu initiative-value" data-initiative="${c.id}" title="${initiative || 'Вписать инициативу'}" aria-label="Инициатива ${name}" data-pixel-icon="dice">${c.initiative ?? '—'}</button>
+        <button type="button" class="card-menu condition-button" data-conditions="${c.id}" title="${c.effects.length ? escapeHTML(c.effects.map(effect => effect.name).join(', ')) : 'Состояния'}"
+          aria-label="Состояния ${name}" data-pixel-icon="shield">${c.effects.length || ''}</button>
+        <button type="button" class="to-map card-menu" ${placed ? `data-token-remove="${c.id}" title="На карте · убрать или Shift + щелчок для показа"` : `data-token-add="${c.id}" title="Выбрать клетку на карте"`}
+          aria-label="${placed ? 'Убрать с карты' : 'На карту'}: ${name}" data-pixel-icon="${placed ? 'check' : 'token'}"></button>
+        <button type="button" class="card-menu combat-more" data-combat-more="${c.id}" data-combat-popover="combatant-actions"
+          aria-expanded="false" aria-controls="combatant-actions" aria-label="Действия: ${name}" title="Действия участника">…</button>
+      </div>
     </div>
-    ${c.effects.length ? `<div class="card-conditions">${conditionChips(c)}</div>` : ''}
+    ${c.effects.length || resource && c.maxResource > 0 ? `<div class="combat-status">
+      ${resource && c.maxResource > 0 ? `<button type="button" class="quiet combat-resource" data-edit="${c.id}" data-pixel-icon="shield">${escapeHTML(resource)} · ${c.resource} / ${c.maxResource}</button>` : ''}
+      ${c.effects.length ? `<div class="card-conditions">${conditionChips(c)}</div>` : ''}
+    </div>` : ''}
   </article>`;
-  combatCardCache.set(c, { campaignId, rules, placed, active, completed, first, last, html });
+  combatCardCache.set(c, { campaignId, rules, placed, active, completed, index, html });
   return html;
 }
 const hpDrafts = new Map();
+const combatHpForm = $('combat-hp-form');
+const combatHpInput = combatHpForm.querySelector('input');
 let combatBattle, combatantsRef, combatantsById;
 const combatantNames = new WeakMap();
 const cardMarkup = new WeakMap();
@@ -282,23 +301,26 @@ function setNextTurnLabel(active) {
 }
 function renderCombat() {
   $('combat-count').textContent = state.combatants.length;
-  $('round').textContent = `Раунд ${state.round} · ${state.acted.length}/${state.combatants.length}`;
+  const round = `Раунд ${state.round}`, progress = ` · ${state.acted.length}/${state.combatants.length}`;
+  if ($('round-index').textContent !== round) $('round-index').textContent = round;
+  if ($('round-progress').textContent !== progress) $('round-progress').textContent = progress;
   $('round').title = 'Номер раунда и количество завершённых ходов';
   $('undo-hp').disabled = !state.history.length;
   $('next-turn').disabled = !state.combatants.length;
   setNextTurnLabel(Boolean(state.turn));
   $('roll-initiative').disabled = !state.combatants.length;
   $('reset-order').hidden = !state.manualOrder;
-  if (combatBattle !== state.activeBattleId) {
-    combatBattle = state.activeBattleId;
+  const key = `${campaignId}:${state.activeBattleId}`;
+  if (combatBattle !== key) {
+    combatBattle = key;
+    combatTracker?.close();
     hpDrafts.clear();
     $('combat-search').value = $('combat-role-filter').value = '';
   }
-  $('combat-search-row').hidden = !state.combatants.length;
   const query = $('combat-search').value.trim().toLocaleLowerCase('ru');
   const role = $('combat-role-filter').value;
-  const focus = document.activeElement;
-  const focused = focus?.closest('.hp-form')?.dataset.id;
+  $('clear-combat-filter').disabled = !query && !role;
+  $('toggle-combat-filter').toggleAttribute('data-filtering', Boolean(query || role));
   if (combatantsRef !== state.combatants) {
     combatantsRef = state.combatants;
     combatantsById = new Map(combatantsRef.map(c => [c.id, c]));
@@ -326,21 +348,43 @@ function renderCombat() {
       if (!combatantNames.has(c)) combatantNames.set(c, c.name.toLocaleLowerCase('ru'));
       if (!combatantNames.get(c).includes(query)) return [];
     }
-    return [{ id, html: combatCard(c, placed.has(id), index, state.order.length, acted) }];
+    return [{ id, html: combatCard(c, placed.has(id), index, acted) }];
   });
   const list = $('combat-list');
   const searchEmpty = state.combatants.length > 0;
   renderCards(list, cards, 'id', `<div class="empty-state illustrated-empty"><span data-pixel-icon="${searchEmpty ? 'search' : 'swords'}" aria-hidden="true"></span><strong>${searchEmpty ? 'Никого не нашли' : 'Бойцов пока нет'}</strong><p>${searchEmpty ? 'Попробуй другой запрос или выбери все стороны.' : 'Добавь участника или выбери заготовку.'}</p></div>`);
-  for (const [id, value] of hpDrafts) {
-    if (!byId.has(id)) hpDrafts.delete(id);
-    else {
-      const input = list.querySelector(`.hp-form[data-id="${CSS.escape(id)}"] input`);
-      if (input && input.value !== value) input.value = value;
-    }
-  }
+  for (const id of hpDrafts.keys()) if (!byId.has(id)) hpDrafts.delete(id);
+  combatTracker?.refresh(cards.length);
   ambience.combat(list, byId, state.activeBattleId, state.turn, state.round);
-  if (focused && document.activeElement !== focus) list.querySelector(`.hp-form[data-id="${CSS.escape(focused)}"] input`)?.focus();
   if ($('initiative-dialog').open) renderInitiative();
+}
+function fillCombatPopover(menu, id, opening = false) {
+  const actor = combatantsById?.get(id);
+  if (!actor) return false;
+  if (menu === 'combat-hp-popover') {
+    $('combat-hp-title').textContent = `${actor.name} · ${actor.hp} / ${actor.maxHp}`;
+    combatHpForm.dataset.id = id;
+    combatHpInput.setAttribute('aria-label', `Изменение ${state.rules.health} ${actor.name}`);
+    if (opening) combatHpInput.value = hpDrafts.get(id) ?? '';
+    $('combat-hp-edit').dataset.edit = id;
+    $('combat-hp-edit').textContent = `Текущее и максимальное ${state.rules.health}`;
+    for (const button of $('combat-hp-popover').querySelectorAll('[data-card-hp]')) {
+      button.disabled = Number(button.dataset.cardHp) < 0 ? actor.hp === 0 : actor.hp === actor.maxHp;
+    }
+  } else {
+    $('combatant-actions-title').textContent = actor.name;
+    const roll = $('combatant-roll');
+    roll.hidden = actor.role !== 'enemy';
+    if (roll.hidden) delete roll.dataset.rollActor;
+    else roll.dataset.rollActor = id;
+    const index = state.order.indexOf(id);
+    for (const button of [$('combatant-move-up'), $('combatant-move-down')]) {
+      button.dataset.orderId = id;
+      button.disabled = button.dataset.orderDelta === '-1' ? index <= 0 : index + 1 >= state.order.length;
+    }
+    $('combatant-edit').dataset.edit = $('combatant-duplicate').dataset.duplicate = $('combatant-remove').dataset.remove = id;
+  }
+  return true;
 }
 let lastTokenActors, mapActorLookup;
 function mapActors() {
@@ -351,8 +395,10 @@ function mapActors() {
   return mapActorLookup;
 }
 function frameMarkup(id) {
-  const [, , light, shade, shape, decoration] = TokenStyle.frame(id);
-  return `<span class="pixel-token-frame" data-shape="${shape}" data-decoration="${decoration}" style="--frame-light:${light};--frame-shade:${shade}" aria-hidden="true"></span>`;
+  const [, , light, shade, shape, decoration, accent] = TokenStyle.frame(id);
+  const cut = accent ? ' data-cut="stepped"' : '';
+  const accentColor = accent ? `;--frame-accent:${accent}` : '';
+  return `<span class="pixel-token-frame" data-shape="${shape}" data-decoration="${decoration}"${cut} style="--frame-light:${light};--frame-shade:${shade}${accentColor}" aria-hidden="true"></span>`;
 }
 function mapWorldSize({ width, height }, mode) {
   if (mode === 'follow') {
@@ -388,7 +434,6 @@ function renderMap() {
   world.style.height = `${boardLayout.height}px`;
   world.style.setProperty('--token-orientation', `${-boardLayout.rotation}deg`);
   MapGeometry.applyGrid(world, isPlayerMap && m.playerGrid !== undefined ? { ...m, visible: m.playerGrid } : m, zoom);
-  world.dataset.tokenNames = m.tokenNames ?? 'always';
   world.style.setProperty('--token-name-size', (m.tokenNameSize ?? 12) + 'px');
   $('zoom-label').textContent = mode === 'follow' ? `${Math.round(zoom * 100)}%` : 'Авто';
   $('fit-map').setAttribute('aria-pressed', String(mode === 'fit'));
@@ -429,6 +474,24 @@ function syncPlayerMapStatus() {
   indicator.dataset.live = String(live && !playerBlackout);
 }
 const tokenPositions = new WeakMap(), tokenMarkup = new WeakMap();
+const nameDisplayModes = ['always', 'hover', 'off'];
+const tokenNameHex = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : '';
+function tokenNameAppearance(color, size) {
+  const from = tokenNameHex(typeof color === 'string' ? color : color?.from);
+  const to = from ? tokenNameHex(color?.to) : '';
+  const brightness = value => {
+    const rgb = Number.parseInt(value.slice(1), 16);
+    return .2126 * (rgb >> 16) + .7152 * (rgb >> 8 & 255) + .0722 * (rgb & 255);
+  };
+  const light = from && (to ? (brightness(from) + brightness(to)) / 2 : brightness(from)) < 122;
+  const paint = color === 'rainbow' ? 'rainbow' : to ? 'gradient' : 'solid';
+  const style = [
+    from && `--name-ink:${from};`,
+    to && `--name-end:${to};`,
+    Number.isFinite(size) && `--name-size:${Math.min(36, Math.max(9, Math.round(size)))}px;`,
+  ].filter(Boolean).join('');
+  return { paint, background: light ? 'light' : 'dark', style };
+}
 function renderMapTokens(zoom) {
   if (draggingToken) return;
   const m = state.map;
@@ -440,6 +503,7 @@ function renderMapTokens(zoom) {
   const focusedToken = document.activeElement?.dataset.token;
   const actors = mapActors();
   const geometry = MapGeometry.gridGeometry(m);
+  const mapNameMode = m.tokenNames ?? 'always';
   const tokens = state.tokens.flatMap(t => {
     const c = actors.get(t.combatantId); if (!c) return [];
     const size = TokenStyle.size(c.tokenSize);
@@ -447,23 +511,32 @@ function renderMapTokens(zoom) {
     if (isPlayerMap && !mapScene.tokenVisible(cell, size)) return [];
     const active = state.turn === c.id, selected = selectedTokens.has(c.id), frame = TokenStyle.frameFor(c, t);
     const hidden = !!t.hidden, elevation = TokenStyle.elevation(t.elevation);
+    const nameMode = nameDisplayModes.includes(t.nameDisplay) ? t.nameDisplay : mapNameMode;
+    const label = typeof t.nameText === 'string' && t.nameText.trim() || c.name;
     const previous = tokenMarkup.get(c);
     if (previous?.active === active && previous.selected === selected && previous.hidden === hidden && previous.elevation === elevation &&
-        previous.frame === frame && previous.campaignId === campaignId) return [{ id: c.id, html: previous.html, col: cell.col, row: cell.row }];
+        previous.frame === frame && previous.campaignId === campaignId && previous.nameMode === nameMode && previous.label === label &&
+        previous.color === t.nameColor && previous.size === t.nameSize) return [{ id: c.id, html: previous.html, col: cell.col, row: cell.row }];
     const hp = Number.isFinite(c.hp) ? `${c.hp}/${c.maxHp}` : '';
     const hue = hp ? Math.round(122 * Math.max(0, Math.min(1, c.hp / Math.max(1, c.maxHp)))) : 0;
     const height = elevation ? `${elevation > 0 ? '+' : '−'}${mapDistance(Math.abs(elevation))}` : '';
+    const look = tokenNameAppearance(t.nameColor, t.nameSize);
+    const shownName = !isPlayerMap || nameMode === 'always' ? label : '';
     const shared = (c.sharedFields ?? []).filter(({ value }) => value !== '' && value != null)
       .map(({ label, value }) => label + ' ' + (typeof value === 'boolean' ? value ? '✓' : '—' : value));
-    const details = [c.name, hp && `${hp} ${state.rules.health}`, height, ...shared, ...c.effects.map(effect => effect.name)].filter(Boolean).join(' · ');
-    const html = `<button class="token ${c.hp === 0 ? 'dead' : ''} ${active ? 'active-turn' : ''} ${selected ? 'selected-token' : ''}" data-token="${c.id}" data-size="${size}" title="${escapeHTML(details + (t.hidden ? ' · Скрыт от игроков' : '') + (isPlayerMap ? '' : ' · Пробел открывает действия'))}" aria-label="${escapeHTML(c.name)}">
+    const details = [shownName, hp && `${hp} ${state.rules.health}`, height, ...shared, ...c.effects.map(effect => effect.name)].filter(Boolean).join(' · ');
+    const html = `<button class="token ${c.hp === 0 ? 'dead' : ''} ${active ? 'active-turn' : ''} ${selected ? 'selected-token' : ''}" data-token="${c.id}" data-size="${size}" data-name-display="${escapeHTML(nameMode)}" title="${escapeHTML(details + (t.hidden ? ' · Скрыт от игроков' : '') + (isPlayerMap ? '' : ' · Пробел открывает действия'))}" aria-label="${escapeHTML(shownName || 'Жетон')}">
       <span class="token-face">${avatar(c, 'token-body')}${frameMarkup(frame)}${t.hidden ? '<span class="token-secret" data-pixel-icon="eye" aria-label="Скрыт от игроков"></span>' : ''}
-      <span class="token-caption">${hp ? `<span class="token-hp" style="--hp-hue:${hue}"><i class="token-health-crystal" aria-hidden="true"></i>${hp}</span>` : ''}<span class="token-name">${escapeHTML(c.name)}</span></span>
-      ${height ? `<span class="token-elevation">${escapeHTML(height)}</span>` : ''}
+      <span class="token-overhead">
+        ${height ? `<span class="token-elevation">${escapeHTML(height)}</span>` : ''}
+        <span class="token-name token-name-badge" data-name-paint="${look.paint}" data-name-background="${look.background}" style="${look.style}"><span>${escapeHTML(label)}</span></span>
+      </span>
+      ${hp ? `<span class="token-caption"><span class="token-hp" style="--hp-hue:${hue}"><i class="token-health-crystal" aria-hidden="true"></i>${hp}</span></span>` : ''}
       ${isPlayerMap && shared.length ? `<span class="token-public-fields" title="${escapeHTML(shared.join(' · '))}">${escapeHTML(shared.slice(0, 3).join(' · '))}</span>` : ''}
       ${c.effects.length ? `<span class="token-conditions">${conditionChips(c, true)}</span>` : ''}</span>
     </button>`;
-    tokenMarkup.set(c, { active, selected, hidden, elevation, frame, campaignId, html });
+    tokenMarkup.set(c, { active, selected, hidden, elevation, frame, campaignId, nameMode, label,
+      color: t.nameColor, size: t.nameSize, html });
     return [{ id: c.id, html, col: cell.col, row: cell.row }];
   });
   const tokenLayer = $('map-tokens');
@@ -673,8 +746,8 @@ function animateSceneChange() {
 const sentRemoteBounds = new WeakMap();
 function syncRemoteBounds() {
   if (isPlayerMap) return;
-  const modal = !!document.querySelector('dialog[open]');
-  const overlays = [...document.querySelectorAll('#dice-menu:popover-open, #scene-presentation:popover-open, #tutorial-guide:popover-open #tutorial-card')]
+  const modal = document.body.hasAttribute('data-tutorial-active') || !!document.querySelector('dialog[open]');
+  const overlays = [...document.querySelectorAll('#dice-menu:popover-open, #scene-presentation:popover-open, .combat-popover:popover-open, #tutorial-guide:popover-open :is(#tutorial-card, #tutorial-outline:not([hidden]), #tutorial-arrow:not([hidden]))')]
     .map(element => element.getBoundingClientRect());
   document.querySelectorAll('[data-remote-surface]').forEach(el => {
     const failed = reference.pages[el.dataset.remoteSurface]?.failed;
@@ -1371,17 +1444,42 @@ $('combat-list').addEventListener('dragstart', event => {
   event.dataTransfer.effectAllowed = 'copyMove';
 });
 
+const tokenFramePicker = $('token-frame-picker'), tokenFrameOptions = $('token-frame-options');
+const tokenFrameSearch = $('token-frame-search');
 function setTokenFrame(id) {
   const [key, name] = TokenStyle.frame(id);
   $('combatant-form').elements.tokenFrame.value = id ? key : '';
   $('token-frame-label').textContent = id ? name : 'Автоматически';
   $('automatic-token-frame').setAttribute('aria-pressed', String(!id));
-  for (const button of $('token-frame-options').children) button.setAttribute('aria-pressed', String(Boolean(id) && button.dataset.frame === key));
+  tokenFrameOptions.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+  if (id) tokenFrameOptions.querySelector(`[data-frame="${key}"]`)?.setAttribute('aria-pressed', 'true');
 }
+const frameSearchText = value => value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
+function filterTokenFrames() {
+  const query = frameSearchText(tokenFrameSearch.value);
+  let count = 0;
+  for (const button of tokenFrameOptions.children) {
+    const matches = frameSearchText(button.title).includes(query);
+    button.toggleAttribute('hidden', !matches);
+    count += Number(matches);
+  }
+  tokenFrameOptions.scrollTop = 0;
+  $('token-frame-count').value = `${count} / ${TokenStyle.frames.length}`;
+  $('token-frame-empty').hidden = count !== 0;
+}
+tokenFramePicker.addEventListener('toggle', () => {
+  if (!tokenFramePicker.open) return;
+  if (!tokenFrameOptions.children.length) {
+    tokenFrameOptions.innerHTML = TokenStyle.frames.map(([id, name]) =>
+      `<button type="button" data-frame="${id}" title="${name}" aria-label="${name}" aria-pressed="false">${frameMarkup(id)}</button>`).join('');
+    setTokenFrame($('combatant-form').elements.tokenFrame.value);
+  }
+  filterTokenFrames();
+});
 $('automatic-token-frame').onclick = () => setTokenFrame(null);
-$('token-frame-options').innerHTML = TokenStyle.frames.map(([id, name]) =>
-  `<button type="button" data-frame="${id}" title="${name}" aria-label="${name}">${frameMarkup(id)}</button>`).join('');
-$('token-frame-options').onclick = event => {
+tokenFrameSearch.oninput = filterTokenFrames;
+tokenFrameSearch.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
+tokenFrameOptions.onclick = event => {
   const choice = event.target.closest('button[data-frame]');
   if (choice) setTokenFrame(choice.dataset.frame);
 };
@@ -1400,7 +1498,7 @@ function openCombatantEditor(combatant, template = false, imported = null) {
   form.elements.resource.value = combatant?.resource ?? '';
   form.elements.maxResource.value = combatant?.maxResource ?? '';
   setTokenFrame(combatant && TokenStyle.manualFrame(combatant) ? combatant.tokenFrame : null);
-  $('token-frame-picker').open = false;
+  tokenFramePicker.open = false;
   importedCharacter = imported;
   editingCombatant = template ? null : combatant?.id ?? null;
   editingTemplate = template ? combatant?.id ?? '' : null;
@@ -1488,20 +1586,46 @@ async function saveCombatant(copyTemplate) {
   }
   if (r?.ok && copyTemplate) toast('Персонаж сохранён в заготовках');
 }
-$('combat-list').addEventListener('submit', async e => {
-  if (!e.target.matches('.hp-form')) return; e.preventDefault();
-  const input = e.target.querySelector('input'), expression = input.value.replace('−', '-');
-  const id = e.target.dataset.id, context = currentContext();
-  input.value = '';
+combatHpForm.onsubmit = async event => {
+  event.preventDefault();
+  const expression = combatHpInput.value.trim().replace('−', '-');
+  if (!expression) { combatHpInput.focus(); return; }
+  const id = combatHpForm.dataset.id, context = currentContext();
+  combatHpInput.value = '';
   hpDrafts.delete(id);
-  const r = await dispatch('combatant:hp', { id, expression }, context);
-  if (!r?.ok && context.expectedBattleId === state.activeBattleId && context.expectedCampaignId === campaignId && !hpDrafts.has(id)) {
+  const response = await dispatch('combatant:hp', { id, expression }, context);
+  if (context.expectedBattleId !== state.activeBattleId || context.expectedCampaignId !== campaignId || hpDrafts.has(id)) return;
+  const sameMenu = $('combat-hp-popover').matches(':popover-open') && combatHpForm.dataset.id === id;
+  if (response?.ok) {
+    if (sameMenu) combatTracker?.close(true);
+  } else {
     hpDrafts.set(id, expression);
-    renderCombat();
+    if (sameMenu) { combatHpInput.value = expression; combatHpInput.focus(); }
   }
+};
+combatHpInput.oninput = () => hpDrafts.set(combatHpForm.dataset.id, combatHpInput.value);
+$('combat-hp-popover').addEventListener('click', event => {
+  const expression = event.target.closest('[data-card-hp]')?.dataset.cardHp;
+  if (expression) dispatch('combatant:hp', { id: combatHpForm.dataset.id, expression });
 });
-$('combat-list').addEventListener('input', event => {
-  if (event.target.form?.matches('.hp-form')) hpDrafts.set(event.target.form.dataset.id, event.target.value);
+function clearCombatFilter() {
+  $('combat-search').value = $('combat-role-filter').value = '';
+  renderCombat();
+}
+function setCombatFilter(open) {
+  $('combat-search-row').hidden = !open;
+  $('toggle-combat-filter').setAttribute('aria-expanded', String(open));
+  if (open) $('combat-search').focus({ preventScroll: true });
+  else clearCombatFilter();
+}
+$('toggle-combat-filter').onclick = () => setCombatFilter($('combat-search-row').hidden);
+$('clear-combat-filter').onclick = () => { clearCombatFilter(); $('combat-search').focus(); };
+$('combat-search-row').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || document.querySelector('#tutorial-guide:popover-open')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setCombatFilter(false);
+  $('toggle-combat-filter').focus();
 });
 $('combat-search').oninput = renderCombat;
 $('combat-role-filter').onchange = renderCombat;
@@ -1509,10 +1633,7 @@ async function focusCombatant(id) {
   if (!id) return;
   if (expanded && expanded !== 'combat') await expandPanel(expanded);
   const selector = `.combat-card[data-id="${CSS.escape(id)}"] .initiative-value`;
-  if (!$('combat-list').querySelector(selector)) {
-    $('combat-search').value = $('combat-role-filter').value = '';
-    renderCombat();
-  }
+  if (!$('combat-list').querySelector(selector)) clearCombatFilter();
   $('combat-list').querySelector(selector)?.focus();
 }
 $('turn-actor').onclick = () => focusCombatant(state.turn);
@@ -1607,6 +1728,7 @@ $('condition-form').onsubmit = async event => {
 };
 let tokenMenu;
 const tokenSettings = $('token-map-settings');
+const tokenNameFields = tokenSettings.elements;
 const actorVision = $('combatant-form').elements.visionFeet;
 actorVision.oninput = () => { $('actor-vision-label').value = mapDistance(actorVision.value); };
 function showTokenVision() {
@@ -1625,17 +1747,46 @@ for (const [button, step] of [['token-lower', -5], ['token-raise', 5]]) {
     field.value = RulesProfile.amount(TokenStyle.elevation(RulesProfile.fromDisplay(field.valueAsNumber, state.rules) + step), state.rules);
   };
 }
+function selectedTokenInk() {
+  const { nameColorMode, nameColorFrom, nameColorTo } = tokenNameFields;
+  switch (nameColorMode.value) {
+    case 'custom': return nameColorFrom.value;
+    case 'gradient': return { from: nameColorFrom.value, to: nameColorTo.value };
+    case 'rainbow': return 'rainbow';
+    default: return null;
+  }
+}
+function refreshTokenNamePreview() {
+  const { nameText, nameSize, nameColorMode } = tokenNameFields;
+  const custom = nameColorMode.value === 'custom', gradient = nameColorMode.value === 'gradient';
+  $('token-name-first-color').hidden = !custom && !gradient;
+  $('token-name-first-label').textContent = gradient ? 'Начальный цвет' : 'Цвет текста';
+  $('token-name-last-color').hidden = !gradient;
+  const preview = $('token-name-preview');
+  const look = tokenNameAppearance(selectedTokenInk(), Number.isFinite(nameSize.valueAsNumber) ? nameSize.valueAsNumber : state.map.tokenNameSize ?? 12);
+  preview.firstElementChild.textContent = nameText.value.trim() || nameText.placeholder;
+  preview.dataset.namePaint = look.paint;
+  preview.dataset.nameBackground = look.background;
+  preview.style.cssText = look.style;
+}
+for (const name of ['nameText', 'nameSize', 'nameColorFrom', 'nameColorTo']) tokenNameFields[name].oninput = refreshTokenNamePreview;
+tokenNameFields.nameColorMode.onchange = refreshTokenNamePreview;
 tokenSettings.onsubmit = async event => {
   event.preventDefault();
   const { id, context, visionEdited, resetVision } = tokenMenu;
-  const fields = { id, elevation: RulesProfile.fromDisplay(tokenSettings.elements.elevation.valueAsNumber, state.rules) };
+  const { elevation, nameDisplay, nameSize, nameText } = tokenNameFields;
+  const fields = {
+    id, elevation: RulesProfile.fromDisplay(elevation.valueAsNumber, state.rules),
+    nameDisplay: nameDisplay.value || null, nameSize: Number.isFinite(nameSize.valueAsNumber) ? nameSize.valueAsNumber : null,
+    nameText: nameText.value.trim() || null, nameColor: selectedTokenInk(),
+  };
   if (visionEdited) fields.visionFeet = resetVision ? null : tokenSettings.elements.visionFeet.valueAsNumber;
   if ((await dispatch('token:settings', fields, context))?.ok && $('token-actions-dialog').open) closeDialog($('token-actions-dialog'));
 };
 function openTokenMenu(id) {
   const entry = state.tokens.find(item => item.combatantId === id);
   if (!entry) return;
-  pickToken(entry.combatantId);
+  if (!document.documentElement.hasAttribute('data-tutorial-opening')) pickToken(entry.combatantId);
   const actor = mapActors().get(entry.combatantId);
   const defaultVision = TokenStyle.vision(actor?.visionFeet);
   tokenMenu = { id: entry.combatantId, hidden: Boolean(entry.hidden), context: currentContext(), actorVision: defaultVision };
@@ -1646,7 +1797,17 @@ function openTokenMenu(id) {
   $('token-height-label').textContent = 'Высота · ' + state.rules.unit;
   elevation.value = RulesProfile.amount(TokenStyle.elevation(entry.elevation), state.rules);
   tokenSettings.elements.visionFeet.value = TokenStyle.vision(entry.visionFeet ?? defaultVision);
+  const { nameDisplay, nameSize, nameText, nameColorMode, nameColorFrom, nameColorTo } = tokenNameFields;
+  nameDisplay.value = nameDisplayModes.includes(entry.nameDisplay) ? entry.nameDisplay : '';
+  nameSize.value = entry.nameSize ?? '';
+  nameText.value = entry.nameText ?? '';
+  nameText.placeholder = actor?.name ?? 'Имя персонажа';
+  const ink = entry.nameColor, solid = tokenNameHex(ink), start = tokenNameHex(ink?.from), end = tokenNameHex(ink?.to);
+  nameColorMode.value = ink === 'rainbow' ? 'rainbow' : start && end ? 'gradient' : solid ? 'custom' : 'default';
+  nameColorFrom.value = solid || start || '#f0be89';
+  nameColorTo.value = end || '#8edfff';
   showTokenVision();
+  refreshTokenNamePreview();
   $('token-actions-title').textContent = actor?.name ?? 'Токен';
   $('token-toggle-visibility').textContent = entry.hidden ? 'Показать игрокам' : 'Скрыть от игроков';
   openDialog('token-actions-dialog');
@@ -1655,7 +1816,8 @@ $('map-tokens').addEventListener('contextmenu', event => {
   const token = event.target.closest('[data-token]');
   if (isPlayerMap || !token) return;
   event.preventDefault();
-  if (selectedTokens.size > 1 && selectedTokens.has(token.dataset.token)) openTokenGroup('settings');
+  if (!document.documentElement.hasAttribute('data-tutorial-opening') && selectedTokens.size > 1 &&
+      selectedTokens.has(token.dataset.token)) openTokenGroup('settings');
   else openTokenMenu(token.dataset.token);
 });
 $('token-toggle-visibility').onclick = async () => {
@@ -1939,7 +2101,9 @@ function positionTokenTools() {
   visibility.setAttribute('aria-label', visibility.title);
   const width = tools.offsetWidth, height = tools.offsetHeight;
   const left = Math.max(view.left + 3, Math.min(view.right - width - 3, box.left + (box.width - width) / 2));
-  const top = box.top - height >= view.top ? box.top - height : Math.min(view.bottom - height, box.bottom);
+  const label = token.querySelector('.token-overhead').getBoundingClientRect();
+  const above = (label.height ? Math.min(box.top, label.top) : box.top) - height - 4;
+  const top = above >= view.top ? above : Math.min(view.bottom - height, box.bottom);
   tools.style.left = left + 'px';
   tools.style.top = top + 'px';
 }
@@ -2007,7 +2171,17 @@ groupForm.onsubmit = async event => {
 };
 const tutorial = detachedPanel ? null : createTutorial({
   openDialog, closeDialog, refreshRemote: syncRemoteBounds, showNotes: () => selectCharacters('notes'),
-  useWorkspace: () => expanded ? expandPanel(expanded, { animate: false }) : undefined,
+  useWorkspace: async () => {
+    const panel = expanded;
+    if (!panel) return;
+    await expandPanel(panel, { animate: false });
+    return () => { if (!expanded) return expandPanel(panel, { animate: false }); };
+  },
+  setTablesOpen: open => {
+    if (referenceTablesOpen === open) return;
+    referenceTablesOpen = open;
+    renderReference();
+  },
 });
 viewport.closest('.map-view').addEventListener('auxclick', event => {
   if ((event.button !== 3 && event.button !== 4) || event.pointerType === 'touch' ||
@@ -2806,14 +2980,26 @@ const mp3Form = $('mp3-form'), mp3Link = $('mp3-link');
 function syncDesktopSettings(preferences) {
   if (!preferences) return;
   desktopPreferences = preferences;
-  for (const id of ['welcome-window-mode', 'startup-window-mode']) $(id).value = preferences.startMode;
+  $('startup-window-mode').value = preferences.startMode;
+  const fullscreen = preferences.startMode === 'fullscreen';
+  $('welcome-window-mode').setAttribute('aria-pressed', String(fullscreen));
+  $('welcome-window-mode-label').textContent = fullscreen ? 'вкл.' : 'выкл.';
+  combatTracker?.setDensity(preferences.combatDensity);
   $('hide-new-tokens').checked = preferences.hideNewTokens;
   $('random-token-frames').checked = preferences.randomTokenFrames;
   $('mp3-folder-path').textContent = preferences.musicFolder || 'Папка ещё не выбрана.';
 }
-for (const id of ['welcome-window-mode', 'startup-window-mode']) {
-  $(id).onchange = async event => syncDesktopSettings((await result(api.desktopSettings({ startMode: event.target.value })))?.preferences ?? desktopPreferences);
+async function saveStartupMode(startMode) {
+  const response = await result(api.desktopSettings({ startMode }));
+  syncDesktopSettings(response?.preferences ?? desktopPreferences);
 }
+$('startup-window-mode').onchange = event => saveStartupMode(event.target.value);
+$('welcome-window-mode').onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try { await saveStartupMode(desktopPreferences.startMode === 'fullscreen' ? 'window' : 'fullscreen'); }
+  finally { button.disabled = false; }
+};
 for (const [id, key] of [['hide-new-tokens', 'hideNewTokens'], ['random-token-frames', 'randomTokenFrames']]) {
   $(id).onchange = async event => syncDesktopSettings((await result(api.desktopSettings({ [key]: event.target.checked })))?.preferences ?? desktopPreferences);
 }

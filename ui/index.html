@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="systems.css">
   <link rel="stylesheet" href="interface-10.css">
   <link rel="stylesheet" href="rubikon.css">
+  <link rel="stylesheet" href="combat-tracker.css">
 </head>
 <body>
   <header class="appbar">
@@ -59,29 +60,40 @@
   </header>
   <main id="workspace" class="workspace">
     <section class="panel combat" data-panel="combat">
-      <header class="panel-head"><div class="panel-title"><h1 data-pixel-icon="swords">Трекер боя</h1><span id="combat-count" class="badge">0</span></div><div class="panel-tools"><button id="open-tracker-dice" type="button" data-pixel-icon="dice" aria-label="Броски в трекере" title="Броски в трекере"></button><button data-detach="combat" title="В отдельное окно" data-pixel-icon="external" aria-label="В отдельное окно"></button><button data-expand="combat" title="Развернуть панель" data-pixel-icon="expand" aria-label="Развернуть панель"></button></div></header>
+      <header class="panel-head">
+        <div class="panel-title"><h1 data-pixel-icon="swords">Трекер боя</h1><span id="combat-count" class="badge" title="Участников боя">0</span></div>
+        <div class="panel-tools">
+          <button id="open-combat-view" type="button" data-combat-popover="combat-view-menu" aria-expanded="false" aria-controls="combat-view-menu" aria-label="Вид трекера" title="Вид трекера · колесо меняет плотность" data-pixel-icon="fit"></button>
+          <button id="open-tracker-dice" type="button" data-pixel-icon="dice" aria-label="Броски в трекере" title="Броски в трекере"></button>
+          <button data-detach="combat" title="В отдельное окно" data-pixel-icon="external" aria-label="В отдельное окно"></button>
+          <button data-expand="combat" title="Развернуть панель" data-pixel-icon="expand" aria-label="Развернуть панель"></button>
+        </div>
+      </header>
       <div class="panel-content combat-content">
         <div class="slot-bar">
-    <select id="battle-select" aria-label="Бой"></select>
-    <button id="create-battle" type="button" class="icon-button" title="Новый бой" aria-label="Новый бой" data-pixel-icon="plus"></button>
-    <button id="manage-battle" type="button" class="icon-button" title="Настройки и копирование" aria-label="Настройки и копирование: Бой" data-pixel-icon="gear"></button>
-  </div>
+          <select id="battle-select" aria-label="Бой"></select>
+          <button id="create-battle" type="button" class="icon-button" title="Новый бой" aria-label="Новый бой" data-pixel-icon="plus"></button>
+          <button id="manage-battle" type="button" class="icon-button" title="Настройки и копирование" aria-label="Настройки и копирование: Бой" data-pixel-icon="gear"></button>
+          <button id="toggle-combat-filter" type="button" class="icon-button" title="Поиск и фильтр" aria-label="Поиск и фильтр участников" aria-expanded="false" aria-controls="combat-search-row" data-pixel-icon="search"></button>
+        </div>
         <div class="combat-toolbar">
           <div class="combat-flow">
-            <span id="round" aria-live="polite">Раунд 1</span>
+            <span id="round" aria-live="polite"><strong id="round-index">Раунд 1</strong><span id="round-progress"></span></span>
             <div class="combat-turn-actions" role="group" aria-label="Управление ходами">
               <button id="next-turn" type="button" class="small-button primary-button" aria-label="Начать бой" title="Начать бой" data-pixel-icon="play"><span class="control-label">Начать бой</span><span class="compact-label" aria-hidden="true">Начать</span></button>
               <button id="end-combat" type="button" class="small-button" aria-label="Завершить бой" title="Завершить бой" aria-haspopup="dialog" aria-controls="end-combat-dialog" data-pixel-icon="stop" hidden><span class="control-label">Завершить бой</span><span class="compact-label" aria-hidden="true">Конец</span></button>
             </div>
           </div>
           <div class="combat-utilities" role="group" aria-label="Действия боя">
-            <button id="open-round-events" type="button" class="icon-button" data-pixel-icon="clock" aria-label="События боя" title="События боя">События</button>
-            <button id="roll-initiative" class="quiet" title="Броски и сброс инициативы" data-pixel-icon="dice">Инициатива</button>
-            <button id="reset-order" class="quiet" title="Вернуть порядок по инициативе" aria-label="Вернуть порядок по инициативе" hidden data-pixel-icon="sort"></button>
-            <button id="undo-hp" class="quiet" title="Отменить последнее изменение ХП" aria-label="Отменить последнее изменение ХП" data-pixel-icon="undo"><span class="control-label">ХП</span></button>
+            <button id="roll-initiative" type="button" title="Броски и сброс инициативы" aria-label="Инициатива" data-pixel-icon="dice"></button>
+            <button id="open-combat-utilities" type="button" class="combat-more" data-combat-popover="combat-utilities-menu" aria-expanded="false" aria-controls="combat-utilities-menu" aria-label="Действия боя" title="События, проверки и отмена ХП">…</button>
           </div>
         </div>
-        <div class="combat-search" id="combat-search-row" hidden><input type="search" id="combat-search" placeholder="Найти участника" aria-label="Найти участника" autocomplete="off"><select id="combat-role-filter" aria-label="Фильтр участников по стороне"><option value="">Все стороны</option></select></div>
+        <div class="combat-search" id="combat-search-row" hidden>
+          <input type="search" id="combat-search" placeholder="Найти участника" aria-label="Найти участника" autocomplete="off">
+          <select id="combat-role-filter" aria-label="Фильтр участников по стороне"><option value="">Все стороны</option></select>
+          <button id="clear-combat-filter" type="button" class="icon-button" title="Очистить фильтр" aria-label="Очистить фильтр" data-pixel-icon="close" disabled></button>
+        </div>
         <div id="current-turn" hidden>
           <button id="turn-actor" type="button" class="quiet" data-pixel-icon="clock" title="Перейти к участнику, чей сейчас ход"></button>
           <span id="turn-hp" data-pixel-icon="heart" aria-label="ХП текущего участника"></span>
@@ -93,14 +105,55 @@
             <button type="button" data-quick-hp="+5" title="Восстановить 5 ХП" aria-label="Восстановить 5 ХП">+5</button>
           </div>
         </div>
-        <div id="combat-list" class="combat-list"></div>
+        <div id="combat-list" class="combat-list" tabindex="0" role="region" aria-label="Очередь участников боя"></div>
         <div class="combat-actions">
           <button id="add-combatant" class="add-button" data-pixel-icon="plus" aria-label="Добавить участника"><span class="control-label">Добавить участника</span><span class="compact-label" aria-hidden="true">Добавить</span></button>
-          <button id="open-library" class="quiet" data-pixel-icon="folder">Заготовки</button>
-          <button id="open-system-check" type="button" data-pixel-icon="dice">Проверка</button>
-          <button id="import-lss" class="quiet" title="Выбрать JSON-экспорт Long Story Short" aria-label="Выбрать JSON-экспорт Long Story Short" data-pixel-icon="download"><span class="lss-label">LSS</span></button>
-          <button id="paste-lss" type="button" class="quiet" title="Вставить JSON Long Story Short из буфера" aria-label="Вставить JSON из буфера" data-pixel-icon="clipboard"></button>
+          <button id="open-combat-add-menu" type="button" data-combat-popover="combat-add-menu" aria-expanded="false" aria-controls="combat-add-menu" aria-label="Заготовки и импорт" title="Заготовки и импорт" data-pixel-icon="folder"><span class="control-label">Заготовки и импорт</span></button>
         </div>
+      </div>
+      <div id="combat-view-menu" class="combat-popover" popover="manual" role="group" aria-label="Вид трекера">
+        <label for="combat-density">Плотность списка</label>
+        <select id="combat-density">
+          <option value="fit">По высоте трекера</option>
+          <option value="compact">Компактная</option>
+          <option value="normal" selected>Обычная</option>
+          <option value="large">Крупная</option>
+        </select>
+        <p>Ctrl + колесо над списком меняет плотность. Обычное колесо прокручивает очередь.</p>
+      </div>
+      <div id="combat-utilities-menu" class="combat-popover combat-command-menu" popover="manual" role="group" aria-label="Действия боя">
+        <button id="open-round-events" type="button" data-close-combat-menu data-pixel-icon="clock">События боя</button>
+        <button id="open-system-check" type="button" data-close-combat-menu data-pixel-icon="dice">Проверка по правилам</button>
+        <button id="reset-order" type="button" data-close-combat-menu hidden data-pixel-icon="sort">Вернуть порядок по инициативе</button>
+        <button id="undo-hp" type="button" data-close-combat-menu data-pixel-icon="undo">Отменить изменение ХП</button>
+      </div>
+      <div id="combat-add-menu" class="combat-popover combat-command-menu" popover="manual" role="group" aria-label="Заготовки и импорт">
+        <button id="open-library" type="button" data-close-combat-menu data-pixel-icon="folder">Заготовки</button>
+        <button id="import-lss" type="button" data-close-combat-menu title="Выбрать JSON-экспорт Long Story Short" data-pixel-icon="download">Импорт из JSON</button>
+        <button id="paste-lss" type="button" data-close-combat-menu data-pixel-icon="clipboard">Вставить JSON из буфера</button>
+      </div>
+      <div id="combat-hp-popover" class="combat-popover" popover="manual" role="dialog" aria-labelledby="combat-hp-title">
+        <strong id="combat-hp-title"></strong>
+        <form id="combat-hp-form" class="hp-form">
+          <input aria-label="Изменение здоровья" placeholder="−7 / +5 / =12" maxlength="12" autocomplete="off" required autofocus>
+          <button type="submit" class="primary-button" data-pixel-icon="check">Применить</button>
+        </form>
+        <div class="quick-hp combat-card-hp" role="group" aria-label="Быстрое изменение здоровья">
+          <button type="button" data-card-hp="-5" aria-label="Нанести 5 урона">−5</button>
+          <button type="button" data-card-hp="-1" aria-label="Нанести 1 урон">−1</button>
+          <button type="button" data-card-hp="+1" aria-label="Восстановить 1 здоровье">+1</button>
+          <button type="button" data-card-hp="+5" aria-label="Восстановить 5 здоровья">+5</button>
+        </div>
+        <button id="combat-hp-edit" type="button" data-close-combat-menu data-pixel-icon="pen">Текущее и максимальное ХП</button>
+      </div>
+      <div id="combatant-actions" class="combat-popover combat-command-menu" popover="manual" role="group" aria-labelledby="combatant-actions-title">
+        <strong id="combatant-actions-title"></strong>
+        <button id="combatant-roll" type="button" data-close-combat-menu data-pixel-icon="dice">Бросить инициативу</button>
+        <button id="combatant-move-up" type="button" data-order-delta="-1" data-close-combat-menu data-pixel-icon="turn">Выше в очереди</button>
+        <button id="combatant-move-down" type="button" data-order-delta="1" data-close-combat-menu data-pixel-icon="turn">Ниже в очереди</button>
+        <button id="combatant-edit" type="button" data-close-combat-menu data-pixel-icon="pen">Редактировать</button>
+        <button id="combatant-duplicate" type="button" data-close-combat-menu data-pixel-icon="copy">Дублировать</button>
+        <button id="combatant-remove" type="button" data-close-combat-menu data-pixel-icon="trash">Удалить участника</button>
       </div>
       <div class="detached-placeholder"><span>↗</span><p>Трекер в отдельном окне</p><button data-focus="combat" data-pixel-icon="external">Показать окно</button></div>
       <button class="resize-grip" title="Потяните для изменения размера"></button>
@@ -408,8 +461,13 @@
       <label>Обзор в тумане <output id="actor-vision-label">30 фут.</output><input name="visionFeet" type="range" min="5" max="120" step="5" value="30"></label>
       <details id="token-frame-picker"><summary>Рамка токена · <strong id="token-frame-label"></strong></summary>
         <input type="hidden" name="tokenFrame" value="">
-        <button id="automatic-token-frame" type="button" class="small-button" data-pixel-icon="dice">Автоматически</button>
+        <div class="token-frame-tools">
+          <button id="automatic-token-frame" type="button" class="small-button" data-pixel-icon="dice">Автоматически</button>
+          <input id="token-frame-search" type="search" aria-label="Найти рамку по названию" placeholder="Найти рамку" autocomplete="off">
+          <output id="token-frame-count" aria-live="polite"></output>
+        </div>
         <div id="token-frame-options" role="group" aria-label="Пиксельные рамки"></div>
+        <p id="token-frame-empty" class="dialog-hint" hidden>Рамки с таким названием не найдены.</p>
       </details>
       <div class="scene-confirm editor-actions"><button id="editor-submit" type="submit" class="primary-button" data-pixel-icon="check">Добавить в трекер</button><button id="save-template-copy" type="button" class="quiet" hidden data-pixel-icon="folder">В заготовки</button></div>
     </form>
@@ -513,7 +571,24 @@
     </form>
   </dialog>
   <dialog id="text-dialog"><form id="text-form"><div class="dialog-heading"><h2 id="text-dialog-title"></h2><button type="button" data-close-dialog class="icon-button" data-pixel-icon="close" aria-label="Закрыть"></button></div><label id="text-dialog-label" for="text-dialog-input">Название</label><input id="text-dialog-input" required maxlength="500"><p id="text-dialog-hint" class="dialog-hint"></p><label id="new-map-fog" class="checkbox-label" hidden><input type="checkbox" id="new-map-fog-enabled"> Включить туман войны</label><button id="text-dialog-submit" type="submit" class="primary-button" data-pixel-icon="check">Добавить</button></form></dialog>
-  <dialog id="help-dialog"><div class="dialog-heading"><h2>Всё под рукой</h2><button data-close-dialog class="icon-button" data-pixel-icon="close" aria-label="Закрыть"></button></div><div class="help-content"><p><b>Справочник.</b> Разделы dnd.su открываются кнопками над страницей. Поиск с вкладки dnd.su ищет по сайту, а «Веб» ищет по всему интернету или открывает HTTPS-адрес. Кнопка со звездой открывает закладки, где можно сохранить текущую страницу. Gemini открывается в обычном браузере, а текст из поля поиска копируется.</p><p><b>Заготовки.</b> Добавь бой или карту кнопкой «＋» рядом со списком. Переключайся между ними в выпадающем списке. Через настройки рядом со списком можно переименовать заготовку или привязать карту к бою.</p><p><b>Бойцы → карта.</b> Добавьте участника и нажмите «На карту». Щёлкните по нужной клетке или перетащите карточку на карту. Backspace убирает выбранный жетон. Кнопка «На карте» позволяет убрать его после подтверждения.</p><p><b>Инициатива и состояния.</b> После добавления бойца нажми «Инициатива», чтобы вписать число. d20 бросает за противников с их бонусами. Стрелки меняют очередь вручную. Кнопка сортировки возвращает порядок по инициативе. Правый щелчок по жетону открывает меню со состояниями и видимостью для игроков.</p><p><b>Здоровье.</b> Введите −7, +5 или =20 в карточке и нажмите Enter. Нажмите на число ХП или карандаш, чтобы изменить текущие и максимальные ХП. Сердце рядом с инициативой отменяет последнее изменение ХП.</p><p><b>Карта.</b> Загрузите файл, перетащите картинку или вставьте через <span data-paste-shortcut>Ctrl+V</span>. Золотые стрелки поворачивают карту мастера на 90°. В настройках экрана игроков есть отдельная ориентация. Колёсико с Ctrl меняет масштаб. Нажмите значок сетки, затем «Сетка мышью». Потяните линии и меняйте размер клетки колёсиком. Линейка, круг, квадрат и конус показывают расстояние в футах. Потяните свободный участок для перемещения или нажмите кнопку в золотой рамке, чтобы вписать карту целиком.</p><p><b>Иллюстрации.</b> В правой панели открой галерею и добавь изображения. Нажми на портрет бойца для предпросмотра. «Показать игрокам» выведет выбранное изображение на второй экран, а «Карта игрокам» вернёт карту.</p><p><b>Окна.</b> ↗ выносит панель в отдельное окно. Перетащите окно на другой монитор. Карта остаётся у мастера, а второе окно показывает её игрокам. Shift + щелчок по карте подсвечивает точку на обоих экранах. Кнопка ⛶ меняет размер панели. Esc открывает настройки.</p><p><b>Размеры.</b> Тяните разделители или уголок панели. Если дотянуть уголок до нижнего правого края рабочей области, панель развернётся. Отдельное окно меняет размер за обычные границы окна, а F11 включает полный экран.</p><p><b>Музыка.</b> Импортируйте файл или вставьте ссылку YouTube, чтобы добавить MP3. Треки хранятся на компьютере. Папка каждого трека меняется в его строке.</p><p><b>Сохранения.</b> Кампания и медиа находятся в папке данных приложения и сохраняются при обновлении. Пароли вводятся только на сайтах.</p></div></dialog>
+  <dialog id="help-dialog">
+    <div class="dialog-heading"><h2>Всё под рукой</h2><button data-close-dialog class="icon-button" data-pixel-icon="close" aria-label="Закрыть"></button></div>
+    <div class="help-content">
+      <p><b>Обучение.</b> Открой «Обучение» в настройках, чтобы пройти курс со стрелками. Можно начать с любой главы и продолжить курс с этого места.</p>
+      <p><b>Бои и карты.</b> Создавай их кнопкой с плюсом и переключайся через выпадающий список. Шестерёнка рядом со списком позволяет переименовать, скопировать или связать бой с картой.</p>
+      <p><b>Трекер боя.</b> Настрой плотность через «Вид трекера», Ctrl + колесо над очередью или колесо над значком вида. Значок поиска открывает поиск по имени и фильтр по стороне. Кнопка с папкой открывает заготовки и импорт JSON.</p>
+      <p><b>Инициатива.</b> Нажми число инициативы у бойца, чтобы вписать результат. В меню «Действия» у карточки можно бросить за отдельного противника и переставить бойца в очереди. В действиях всего боя можно вернуть сортировку по инициативе.</p>
+      <p><b>Здоровье и состояния.</b> Нажми на ХП, чтобы ввести −7, +5 или =20 и подтвердить. В меню здоровья можно изменить текущие и максимальные ХП. Отмена изменения ХП находится в действиях боя, а щит на карточке открывает состояния.</p>
+      <p><b>Жетоны.</b> Щёлкни значок «На карту» и выбери клетку или перетащи карточку на карту. Повторный щелчок по значку снимет жетон после подтверждения. Backspace убирает выбранный жетон. Пробел открывает быстрые действия для выбранных жетонов.</p>
+      <p><b>Подпись жетона.</b> Нажми правой кнопкой на жетон, чтобы настроить текст над ним, видимость и размер. Можно выбрать один цвет, двухцветный градиент или радужную подпись.</p>
+      <p><b>Карта.</b> В «Сцене» выбери файл, перетащи изображение или вставь его через <span data-paste-shortcut>Ctrl+V</span>. Стрелки поворачивают карту мастера. Для игроков есть отдельная ориентация. Ctrl + колесо меняет масштаб карты. «Сетка мышью» позволяет двигать линии и менять размер клетки, а меню «Измерения» открывает линейку и шаблоны областей.</p>
+      <p><b>Справочник.</b> Ярлыки открывают разделы сайта кампании. «Веб» ищет в интернете или открывает HTTPS-адрес. Звезда открывает закладки, а Gemini копирует текст поиска и открывает сервис в браузере.</p>
+      <p><b>Иллюстрации.</b> Загружай изображения в галерею или выбери заготовку. Щелчок по портрету бойца открывает предпросмотр. «Показать игрокам» выведет картинку на экран игроков, а «Карта игрокам» вернёт карту.</p>
+      <p><b>Окна.</b> Стрелка ↗ выносит панель в отдельное окно. Карта остаётся у мастера, а второе окно показывает её игрокам. Shift + щелчок по карте подсвечивает точку на обоих экранах. Перетаскивай разделители, чтобы настроить размеры панелей. F11 включает полный экран.</p>
+      <p><b>Музыка.</b> Выбери аудиофайл или вставь ссылку YouTube для загрузки MP3. Папка каждого трека меняется в его строке. В «Саундпаде» можно нажать кнопку звука или назначить ей свой эффект.</p>
+      <p><b>Сохранения.</b> Кампания и медиа находятся в папке данных приложения и сохраняются при обновлении. Пароли вводятся на открытых сайтах.</p>
+    </div>
+  </dialog>
   <dialog id="map-item-dialog" aria-labelledby="item-title">
     <form id="map-item-form">
       <div class="dialog-heading"><h2 id="item-title">Предмет на карте</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
@@ -541,6 +616,30 @@
       </div>
       <label>Обзор в тумане <output id="token-vision-label">30 фут.</output><input name="visionFeet" type="range" min="5" max="120" step="5" value="30"></label>
       <button type="button" id="token-default-vision">Обзор персонажа</button>
+      <fieldset id="token-name-settings">
+        <legend data-pixel-icon="letter">Имя над жетоном</legend>
+        <label>Подпись<input id="token-name-text" name="nameText" type="text" maxlength="100" autocomplete="off"></label>
+        <div class="token-name-fields">
+          <label>Показывать<select id="token-name-display" name="nameDisplay">
+            <option value="">Как на карте</option>
+            <option value="always">Всегда</option>
+            <option value="hover">При наведении у мастера</option>
+            <option value="off">Скрыть</option>
+          </select></label>
+          <label>Размер, пикс.<input id="token-name-size" name="nameSize" type="number" min="9" max="36" step="1" placeholder="Как на карте"></label>
+        </div>
+        <div class="token-name-fields">
+          <label>Оформление<select id="token-name-color-mode" name="nameColorMode">
+            <option value="default">Стандартное</option>
+            <option value="custom">Свой цвет</option>
+            <option value="gradient">Градиент из двух цветов</option>
+            <option value="rainbow">Радужное</option>
+          </select></label>
+          <label id="token-name-first-color" hidden><span id="token-name-first-label">Цвет текста</span><input id="token-name-color-from" name="nameColorFrom" type="color" value="#f0be89"></label>
+          <label id="token-name-last-color" hidden>Конечный цвет<input id="token-name-color-to" name="nameColorTo" type="color" value="#8edfff"></label>
+        </div>
+        <output id="token-name-preview" class="token-name-badge" aria-label="Образец подписи"><span></span></output>
+      </fieldset>
       <button class="primary-button" type="submit" data-pixel-icon="check">Применить</button>
     </form>
   </dialog>
@@ -600,14 +699,14 @@
     <div class="welcome-content">
       <h2 id="welcome-title">Здравствуйте,<br>гейммастер!</h2>
       <p>Хорошей игры!</p>
-      <label class="welcome-window-choice">Режим запуска
-        <select id="welcome-window-mode"><option value="window">В окне</option><option value="fullscreen">На весь экран</option></select>
-      </label>
+      <div class="welcome-preferences" role="group" aria-label="Параметры запуска">
+        <button type="button" id="welcome-window-mode" aria-label="Полный экран при запуске" aria-pressed="false" data-pixel-icon="screen">Полный экран при запуске <span id="welcome-window-mode-label" aria-hidden="true">выкл.</span></button>
+        <button type="button" id="welcome-sound" aria-label="Джингл приветствия" aria-pressed="true" data-pixel-icon="music"><span id="welcome-sound-label" aria-hidden="true">Звук вкл.</span></button>
+      </div>
       <div class="welcome-actions">
         <button type="button" id="enter-screen" class="primary-button" data-close-dialog autofocus data-pixel-icon="turn">Открыть ширму</button>
         <button type="button" id="welcome-release-log" data-pixel-icon="release-log" aria-haspopup="dialog" aria-controls="release-log-dialog">Что нового</button>
         <button type="button" id="welcome-tutorial" data-pixel-icon="book">Обучение</button>
-        <button type="button" id="welcome-sound" class="quiet" aria-label="Джингл приветствия" aria-pressed="true" data-pixel-icon="music"><span id="welcome-sound-label" aria-hidden="true">Звук вкл.</span></button>
       </div>
     </div>
   </dialog>
@@ -1004,18 +1103,16 @@
   </dialog>
   <dialog id="tutorial-dialog" class="session-dialog" aria-labelledby="tutorial-title">
     <div class="dialog-heading"><h2 id="tutorial-title" data-pixel-icon="lantern">Обучение</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
-    <div class="tutorial-lessons">
-      <button type="button" data-lesson="start" data-pixel-icon="people">Первая сессия</button>
-      <button type="button" data-lesson="map" data-pixel-icon="map">Карта и игроки</button>
-      <button type="button" data-lesson="notes" data-pixel-icon="scroll">Заметки</button>
-    </div>
+    <p class="dialog-hint">Пройди ширму по порядку или открой нужную главу.</p>
+    <button type="button" id="tutorial-start" class="primary-button" data-pixel-icon="play">Начать обучение</button>
+    <div id="tutorial-lessons" class="tutorial-lessons" aria-label="Главы обучения"></div>
   </dialog>
   <div id="tutorial-guide" popover="manual" role="dialog" aria-labelledby="tutorial-step-title">
     <div id="tutorial-outline" aria-hidden="true" hidden></div>
     <div id="tutorial-arrow" aria-hidden="true" hidden></div>
     <div id="tutorial-card">
-      <header><span id="tutorial-progress"></span><button type="button" id="tutorial-exit" class="icon-button" aria-label="Закрыть обучение" data-pixel-icon="close"></button></header>
-      <div aria-live="polite"><h2 id="tutorial-step-title"></h2><p id="tutorial-step-text"></p></div>
+      <header><select id="tutorial-chapter" aria-label="Глава обучения"></select><span id="tutorial-progress"></span><button type="button" id="tutorial-exit" class="icon-button" aria-label="Закрыть обучение" data-pixel-icon="close"></button></header>
+      <div aria-live="polite"><h2 id="tutorial-step-title"></h2><p id="tutorial-step-text"></p><small id="tutorial-context" hidden>Этот элемент появится, когда доступно описанное действие.</small></div>
       <footer><button type="button" id="tutorial-back">Назад</button><button type="button" id="tutorial-next" class="primary-button">Далее</button></footer>
     </div>
   </div>
@@ -1064,6 +1161,9 @@
   <script src="campaign-setup.js"></script>
   <script src="map-workbench.js"></script>
   <script src="token-selection.js"></script>
+  <script src="combat-tracker.js"></script>
+  <script src="tutorial-workspace.js"></script>
+  <script src="tutorial-settings.js"></script>
   <script src="tutorial.js"></script>
   <script src="app.js"></script>
 </body>

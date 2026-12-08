@@ -66,6 +66,13 @@ async function main() {
     await expect(surface.locator('.token-name')).toHaveText(['Мира', 'Скрытый враг']);
     await expect(surface.locator('.token-health-crystal')).toHaveCount(1);
     await dispatch('token:visibility', { id: enemy.id, hidden: true });
+    const originalNamesFrame = await image.getAttribute('src');
+    await dispatch('token:settings', { id: hero.id, nameText: 'Капитан Мира', nameSize: 20, nameColor: 'rainbow' });
+    const name = surface.locator('.token-name');
+    await expect(name).toHaveText('Капитан Мира');
+    await expect(name).toHaveAttribute('data-name-paint', 'rainbow');
+    await expect(name).toHaveCSS('font-size', '20px');
+    await expect(image).not.toHaveAttribute('src', originalNamesFrame);
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, path.resolve('ui/assets/icon.png'));

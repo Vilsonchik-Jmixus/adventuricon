@@ -57,6 +57,7 @@ async function main() {
   await master.click('#text-dialog-submit');
   await expect(master.locator('#toggle-fog')).toHaveAttribute('aria-pressed', 'true');
   const dungeon = (await state(master)).activeMapId;
+  await master.click('#open-combat-add-menu');
   await master.click('#open-library');
   await master.click('#create-character-template');
   await master.fill('#combatant-form [name="name"]', 'Лучник');
@@ -220,6 +221,7 @@ async function main() {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, lssFile);
   if (await master.locator('.map.expanded').count()) await master.click('[data-expand="map"]');
+  await master.click('#open-combat-add-menu');
   await master.click('#import-lss');
   await expect(master.locator('#import-portrait-hint')).toBeVisible();
   await master.click('#editor-submit');
