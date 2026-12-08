@@ -45,7 +45,8 @@
   gap: 2px;
   width: max-content;
   max-width: clamp(95px, calc(var(--grid-size) * 2.4), 240px);
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(var(--token-label-scale-x, 1), var(--token-label-scale-y, 1));
+  transform-origin: center bottom;
   pointer-events: none;
   z-index: 4;
 }

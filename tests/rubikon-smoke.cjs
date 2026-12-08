@@ -177,6 +177,13 @@ async function checkGroup(app, page, directory) {
   await expect(playerName).toHaveCSS('font-size', '24px');
   await expect(playerName.locator('span')).toHaveCSS('background-image', 'linear-gradient(90deg, rgb(255, 171, 114), rgb(145, 215, 255))');
   await expect.poll(nameAbovePortrait).toBe(true);
+  await dispatch(page, 'map:settings', { playerFit: 'fill', playerRotation: 90 });
+  await expect.poll(() => players.locator('#map-world').evaluate(world => world.style.getPropertyValue('--token-orientation'))).toBe('-90deg');
+  await expect.poll(() => playerName.evaluate(label => {
+    const box = label.getBoundingClientRect();
+    return Math.abs(box.width / label.offsetWidth - box.height / label.offsetHeight);
+  })).toBeLessThan(.06);
+  await expect.poll(nameAbovePortrait).toBe(true);
   await heroNode.click({ button: 'right' });
   await page.selectOption('#token-name-display', 'off');
   await page.locator('#token-map-settings button[type=submit]').click();

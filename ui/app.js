@@ -2415,7 +2415,13 @@ function layoutMap() {
   boardProjection = MapGeometry.project({ ...boardLayout, viewportWidth: viewport.clientWidth, viewportHeight: viewport.clientHeight });
   frame.style.width = boardProjection.width + 'px';
   frame.style.height = boardProjection.height + 'px';
-  $('map-world').style.transform = `matrix(${boardProjection.matrix.join(',')})`;
+  const world = $('map-world');
+  world.style.transform = `matrix(${boardProjection.matrix.join(',')})`;
+  const [a, b, c, d] = boardProjection.matrix;
+  const scaleX = Math.hypot(a, c), scaleY = Math.hypot(b, d);
+  const uniformScale = Math.sqrt(scaleX * scaleY);
+  world.style.setProperty('--token-label-scale-x', uniformScale / scaleX);
+  world.style.setProperty('--token-label-scale-y', uniformScale / scaleY);
   const fitted = boardLayout.mode !== 'follow';
   viewport.classList.toggle('fitted-map', fitted);
   if (fitted) viewport.scrollTo(0, 0);
