@@ -145,7 +145,11 @@ async function main() {
       global.setTimeout = (callback, delay, ...args) => actual(callback, delay === 180000 ? 60 : delay, ...args);
     });
     await refWindow.click('[data-reference-tab="web"]');
-    await poll(() => read(info)).toBeNull();
+    // Observe eviction in the main process. A renderer query can race its destruction.
+    await poll(() => app.evaluate(({ BrowserWindow }, host) =>
+      BrowserWindow.getAllWindows().some(owner => owner.contentView.children.some(view =>
+        view.webContents?.getURL().startsWith(`https://${host}/`)
+      )), info)).toBe(false);
     await refWindow.click('[data-reference-tab="info"]');
     await poll(() => read(info)).toMatchObject({ visible: true, zoom: 1.1 });
     await expect(refWindow.locator('#reference-query')).toHaveAttribute('title', /95-armor-and-shields/);

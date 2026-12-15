@@ -13,6 +13,15 @@ const executablePath = process.env.DM_SCREEN_EXECUTABLE || require('electron');
 const launchArgs = process.env.DM_SCREEN_EXECUTABLE ? [] : [root];
 const env = { ...process.env, DM_SCREEN_TEST: '1', DM_SCREEN_DATA: data }; delete env.ELECTRON_RUN_AS_NODE;
 let application;
+async function dock(panel, name) {
+  // Docking destroys this window, sometimes before Playwright receives mouseup.
+  try {
+    await panel.click(`[data-detach="${name}"]`);
+  } catch (error) {
+    if (!panel.isClosed() || !/Target page, context or browser has been closed/.test(error.message)) throw error;
+  }
+  await expect.poll(() => panel.isClosed()).toBe(true);
+}
 (async () => {
   application = await electron.launch({ executablePath, args: launchArgs, env });
   const page = await application.firstWindow(); const errors = [];
@@ -117,7 +126,7 @@ let application;
     const expected = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, x - el.clientWidth / 2));
     return Math.abs(el.scrollLeft - expected);
   }, centerX)).toBeLessThan(2);
-  await mapPage.click('[data-detach="map"]');
+  await dock(mapPage, 'map');
   await expect(page.locator('.panel.map')).not.toHaveClass(/is-detached/);
   await page.locator('[data-token-remove]').click({ modifiers: ['Shift'] });
   await expect(page.locator('.token')).toBeFocused();
@@ -130,11 +139,14 @@ let application;
   await page.evaluate(() => window.dm.dispatch('map:settings', { zoom: 1 }));
   // Atomic persistence contains the same health and grid position.
   await expect.poll(() => {
-    try { return activeView(JSON.parse(fs.readFileSync(path.join(data, 'campaign.json'), 'utf8'))).map.zoom; }
-    catch { return null; }
-  }).toBe(1);
-  const saved = activeView(JSON.parse(fs.readFileSync(path.join(data, 'campaign.json'), 'utf8')));
-  assert.equal(saved.combatants[0].hp, 20); assert.ok(saved.tokens[0].col > 0);
+    try {
+      const saved = activeView(JSON.parse(fs.readFileSync(path.join(data, 'campaign.json'), 'utf8')));
+      return { zoom: saved.map.zoom, hp: saved.combatants[0]?.hp, col: saved.tokens[0]?.col };
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }).toEqual({ zoom: 1, hp: 20, col: live.state.tokens[0].col });
   // Clipboard import exercises the actual privileged image path and app asset protocol.
   const clipPNG = (await page.screenshot()).toString('base64');
   const clipTypes = await application.evaluate(async ({ clipboard, ClipboardItem }, base64) => {
@@ -256,7 +268,7 @@ let application;
   await expect(page.locator('.combat-name')).toHaveText('Дозорный');
   await page.selectOption('#battle-select', original.activeBattleId);
   await expect(artWindow.locator('.token-hp')).toHaveText('20/24');
-  await artWindow.click('[data-detach="map"]');
+  await dock(artWindow, 'map');
   await page.click('#show-sheets');
   // Block path traversal and invalid state commands.
   const invalid = await page.evaluate(() => window.dm.dispatch('map:image', { image: '../campaign.json' }));
@@ -293,7 +305,8 @@ let application;
   await musicPage.click('#stop-music');
   await expect.poll(() => page.evaluate(() => document.querySelector('#audio').paused)).toBe(true);
   await expect.poll(() => page.evaluate(() => document.querySelector('#audio').currentTime)).toBe(0);
-  await musicPage.click('[data-detach="music"]');
+  await dock(musicPage, 'music');
+  await expect(page.locator('[data-panel="music"]')).not.toHaveClass(/is-detached/);
   // Add a second participant and save a visual preview of the real renderer.
   await page.evaluate(() => window.dm.dispatch('combatant:add', { name: 'Хранитель крепости', maxHp: 45, initiative: 9 }));
   const snapshot = await page.evaluate(() => window.dm.init());
