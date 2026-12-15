@@ -123,8 +123,64 @@ body:has(#holiday-lights:not([hidden])) { --appbar-height: 72px; }
   top: calc(var(--light-top) * var(--terrain-zoom));
   width: calc(var(--light-size) * var(--terrain-zoom));
   height: calc(var(--light-size) * var(--terrain-zoom));
-  background: radial-gradient(circle closest-side, #ffd38b8c, #ee96333e 52%, #ed9c3000 100%);
 }
+.light-glow {
+  opacity: var(--light-intensity, .55);
+  overflow: hidden;
+}
+.light-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle closest-side, var(--light-color),
+    color-mix(in srgb, var(--light-edge) 45%, transparent) 52%, transparent 100%);
+}
+/* Keep the wall polygon fixed. Only the glow inside it is animated. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion]) #map-light-motion { display: none; }
+  html:not([data-reduced-motion]) .light-glow[data-animation="fire"]::before {
+    animation: torch-flame 1.65s ease-in-out var(--light-delay, 0s) infinite;
+  }
+  html:not([data-reduced-motion]) .light-glow[data-animation="pulse"]::before {
+    animation: lantern-pulse 3.2s ease-in-out var(--light-delay, 0s) infinite;
+  }
+  html:not([data-reduced-motion]) .light-glow[data-animation="shimmer"]::before {
+    animation: lantern-shimmer 4.8s ease-in-out var(--light-delay, 0s) infinite;
+  }
+}
+@keyframes torch-flame {
+  0%, 27%, 66%, 100% { opacity: 1; }
+  13%, 32%, 53%, 78% { opacity: .8; }
+  43%, 84% { opacity: .95; }
+  60%, 91% { opacity: .69; }
+}
+@keyframes lantern-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .46; transform: scale(.74); }
+}
+@keyframes lantern-shimmer {
+  0%, 100% { opacity: .82; transform: translate(-4%, 0) scale(.91); }
+  32% { opacity: .52; transform: translate(2%, -5%) scale(.87); }
+  58% { opacity: 1; transform: translate(3%, 2%) scale(.93); }
+  85% { opacity: .64; transform: translate(-2%, 4%) scale(.88); }
+}
+#map-light-sample {
+  position: relative;
+  overflow: hidden;
+  height: 128px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: repeating-linear-gradient(#ffffff12 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, #ffffff12 0 1px, transparent 1px 24px), #201d24;
+  background-position: center center;
+}
+#map-light-preview { position: absolute; inset: -20px 0; }
+#map-light-form .form-row { align-items: end; }
+#map-light-form .form-row label { min-width: 0; }
+#map-light-form .form-row label:first-child { flex: 0 0 34%; }
+#map-light-form input, #map-light-form select { width: 100%; min-width: 0; min-height: 36px; }
+#map-light-form input[type="color"] { cursor: pointer; }
+#map-light-percent { font-variant-numeric: tabular-nums; color: var(--text); }
 #terrain-preview { z-index: 4; }
 #map-drawings { z-index: 1; }
 #map-drawings path { fill: none; stroke-linecap: round; stroke-linejoin: round; }

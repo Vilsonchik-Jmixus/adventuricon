@@ -52,6 +52,97 @@
 }
 .token:is(.active-turn, .next-turn) .token-overhead { --name-gap: calc(var(--rune-gap) + 4px); }
 .token-overhead .token-elevation { position: static; transform: none; }
+/* Keep the footprint inside its cell. Counteract the world transform on the
+   entire face so badges, the turn rune and the rim all use display pixels. */
+.player-map .token-face {
+  --side: calc(var(--token-span) * var(--player-cell-scale));
+  flex: none;
+  width: calc(100% * var(--player-cell-scale));
+  height: calc(100% * var(--player-cell-scale));
+  grid-template: 100% / 100%;
+  transform: rotate(var(--token-orientation)) scale(var(--token-label-scale-x), var(--token-label-scale-y));
+}
+.player-map .token .token-body { font-size: clamp(5px, calc(var(--side) * .36), 64px); }
+.player-map .token:is(.active-turn, .next-turn) .token-face {
+  --rune-gap: clamp(9px, calc(var(--side) * .1), 14px);
+  --rune-unit: clamp(2px, calc(var(--side) * .048), 6px);
+}
+.player-map .token-conditions { width: max(100%, 36px); }
+.player-map .token-conditions .condition-chip { font-size: clamp(8px, calc(var(--side) * .21), 12px); }
+/* The same silhouette as the frame, with a dark keyline on bright maps. */
+.token-rim, .token-rim::before {
+  position: absolute;
+  clip-path: var(--outline);
+  pointer-events: none;
+}
+.token-rim {
+  inset: -4px;
+  background: #10131a;
+  z-index: -1;
+}
+.token-rim::before {
+  content: '';
+  inset: 1px;
+  background: white;
+}
+[data-outline="custom"] .token-rim::before { background: var(--rim-color); }
+[data-outline="rainbow"] .token-rim::before {
+  background: conic-gradient(#ff8590, #ffdb73, #80f198, #60e7ff, #ac92ff, #ff8ee2, #ff8590);
+}
+[data-outline="off"] .token-rim { display: none; }
+.player-map .token-overhead, .player-map .token-caption {
+  top: 50%;
+  bottom: auto;
+  max-width: min(460px, var(--name-space));
+  transform-origin: center top;
+  transform: translateX(-50%) var(--caption-shift, translateY(-100%));
+}
+.player-map .token-name-badge, #player-token-sample .token-name-badge {
+  font-size: max(var(--player-name-min), var(--name-size, var(--token-name-size, 0px)));
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 2px 7px;
+  box-shadow: 0 1px 3px #0009;
+}
+.token-caption .token-public-fields { position: static; transform: none; }
+.player-map .token .token-hp, .player-map .token-overhead .token-elevation { font-size: 13px; font-weight: 650; }
+#player-token-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  gap: 8px 12px;
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+#player-token-settings legend { color: var(--text); font-weight: 650; padding-inline: 5px; }
+#player-token-settings .dialog-hint { grid-column: 1 / -1; margin: 0; }
+.player-token-controls { display: grid; gap: 5px; min-width: 0; }
+.player-token-controls label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px; }
+#player-name-value { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+#player-name-min { width: 100%; margin: 0 0 5px; padding: 2px 0; cursor: pointer; }
+.player-rim-options { display: flex; align-items: center; gap: 6px; }
+#player-outline { flex: 1; min-width: 0; }
+#player-outline-color { flex: 0 0 38px; width: 38px; cursor: pointer; }
+#player-token-sample {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 124px;
+  padding: 6px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: linear-gradient(140deg, #314346, #83745c 55%, #3b2e2f);
+}
+#player-token-sample .token-face { width: 46px; height: 46px; }
+#player-token-sample .token-body { width: 78%; height: 78%; border: none; }
+@media (max-width: 445px) {
+  #player-token-settings { grid-template-columns: 1fr; }
+  #player-token-sample { min-height: 0; grid-auto-flow: column; align-items: center; }
+}
 .token-name-badge {
   display: block;
   min-width: 0;

@@ -2,12 +2,13 @@ const fields = {
   'token:add': 'tokens', 'token:move': 'tokens', 'token:move-group': 'tokens', 'token:remove': 'tokens', 'token:visibility': 'tokens',
   'token:settings': 'tokens', 'library:deploy': 'tokens',
   'template:add': 'templates', 'template:edit': 'templates', 'template:remove': 'templates',
-  'terrain:add': 'terrain', 'terrain:edit-item': 'terrain', 'terrain:edit-portal': 'terrain', 'terrain:door': 'terrain', 'terrain:remove': 'terrain',
+  'terrain:add': 'terrain', 'terrain:edit-item': 'terrain', 'terrain:edit-light': 'terrain', 'terrain:edit-portal': 'terrain',
+  'terrain:door': 'terrain', 'terrain:remove': 'terrain',
   'map:pin': 'notePins', 'map:unpin': 'notePins', 'fog:enabled': 'fog', 'fog:reset': 'fog',
   'zone:save': 'zones', 'zone:remove': 'zones',
 };
 const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'playerGrid', 'tokenNames', 'tokenNameSize',
-  'rotation', 'diagonals', 'gridType', 'gridEven'];
+  'playerNameMin', 'playerOutline', 'playerOutlineColor', 'rotation', 'diagonals', 'gridType', 'gridEven'];
 const sameCell = (a, b) => a === b || a?.col === b?.col && a?.row === b?.row;
 const sameNameColor = (a, b) => a === b || a && b && typeof a === 'object' && typeof b === 'object' &&
   a.from === b.from && a.to === b.to;

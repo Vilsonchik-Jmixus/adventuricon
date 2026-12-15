@@ -152,25 +152,28 @@ function resolveImage(ref) {
   return item?.image ? { ...ref, image: item.image, title: item.title ?? item.name } : null;
 }
 const publicRules = new WeakMap();
+const publicPortraits = new WeakMap();
 function windowState(owner, view = activeView(state)) {
   const mapCamera = mapCameras.get(view.activeMapId) ?? null;
   if (playerSurface(owner)) {
     if (!publicRules.has(view.rules)) publicRules.set(view.rules, { unit: view.rules.unit, cell: view.rules.cell, health: view.rules.health });
     const shareHealth = view.map.playerHealth !== false;
-    const { tokens, hidden } = playerTokens(view.tokens);
+    const { tokens, roster } = playerTokens(view.tokens, view.map.tokenNames);
+    const { hidden, aliases } = roster;
     let actors = publicActors.get(view.mapCombatants);
     if (!actors) { actors = new WeakMap(); publicActors.set(view.mapCombatants, actors); }
-    if (!actors.has(hidden)) {
+    if (!actors.has(roster)) {
       const visible = view.mapCombatants.filter(actor => !hidden.has(actor.id));
-      actors.set(hidden, [playerMapActors(visible, false), playerMapActors(visible, true)]);
+      actors.set(roster, [playerMapActors(visible, false, aliases), playerMapActors(visible, true, aliases)]);
     }
     return {
       state: { activeMapId: view.activeMapId, map: view.map, tokens, rules: publicRules.get(view.rules),
-        mapCombatants: actors.get(hidden)[Number(shareHealth)],
+        mapCombatants: actors.get(roster)[Number(shareHealth)],
         visionOrigins: view.visionOrigins, round: view.turn ? view.round : null,
         order: publicTurnOrder(view.order, tokens), nextTurn: hidden.has(view.nextTurn) ? null : view.nextTurn,
         terrain: playerTerrain(view.terrain), drawings: view.drawings, templates: view.templates, fog: view.fog, turn: hidden.has(view.turn) ? null : view.turn },
-      detached: ['map'], presentation, recentImages: [], mapCamera, campaignId: campaigns.index.active, playerBlackout, playerFrame: playerFrame()
+      detached: ['map'], presentation: publicPortraits.get(presentation) ?? presentation, recentImages: [],
+      mapCamera, campaignId: campaigns.index.active, playerBlackout, playerFrame: playerFrame()
     };
   }
   return {
@@ -187,15 +190,32 @@ function publicTurnOrder(order, tokens) {
   lastPublicOrder = { order, tokens, visible };
   return visible;
 }
-let lastTokenProjection = { hidden: new Set(), tokens: [] };
-function playerTokens(tokens) {
-  if (lastTokenProjection.source === tokens) return lastTokenProjection;
-  const hidden = new Set(tokens.filter(token => token.hidden).map(token => token.combatantId));
-  const visible = hidden.size ? tokens.filter(token => !token.hidden) : tokens;
+let lastTokenProjection = { roster: { hidden: new Set(), aliases: new Map() }, tokens: [] };
+const unnamedTokens = new WeakMap();
+function playerTokens(tokens, nameMode = 'always') {
   const previous = lastTokenProjection;
+  if (previous.source === tokens && previous.nameMode === nameMode) return previous;
+  const hidden = new Set(), aliases = new Map(), visible = [];
+  for (const token of tokens) {
+    const id = token.combatantId;
+    if (token.hidden) { hidden.add(id); continue; }
+    // The turn queue and portrait initials must use the same public name as the map.
+    const named = (token.nameDisplay ?? nameMode) === 'always';
+    if (!named || token.nameText) aliases.set(id, named ? token.nameText : '?');
+    if (!named && token.nameText) {
+      if (!unnamedTokens.has(token)) {
+        const { nameText, ...anonymous } = token;
+        unnamedTokens.set(token, anonymous);
+      }
+      visible.push(unnamedTokens.get(token));
+    } else visible.push(token);
+  }
+  // Keep the roster stable when only positions, elevations or styling changed.
+  const old = previous.roster;
+  const sameRoster = hidden.size === old.hidden.size && [...hidden].every(id => old.hidden.has(id)) &&
+    aliases.size === old.aliases.size && [...aliases].every(([id, name]) => old.aliases.get(id) === name);
   lastTokenProjection = {
-    source: tokens,
-    hidden: hidden.size === previous.hidden.size && [...hidden].every(id => previous.hidden.has(id)) ? previous.hidden : hidden,
+    source: tokens, nameMode, roster: sameRoster ? old : { hidden, aliases },
     tokens: visible.length === previous.tokens.length && visible.every((token, i) => token === previous.tokens[i]) ? previous.tokens : visible,
   };
   return lastTokenProjection;
@@ -1166,6 +1186,8 @@ function setupIPC() {
       const image = resolveImage(ref);
       if (!image) throw new Error('Изображение не найдено');
       presentation = { ...image, ...(caption ? { caption: typeof caption === 'string' ? caption.trim().slice(0, 100) : '' } : {}) };
+      // Only a caption explicitly supplied by the GM may accompany a portrait.
+      if (source === 'portrait') publicPortraits.set(presentation, { source, id, image: image.image, caption: presentation.caption });
       recentImages = [ref, ...recentImages.filter(item => item.source !== source || item.id !== id)].slice(0, 12);
       if (!windows.has('map') && !windows.has('lan')) detach('map', false);
     }
@@ -1513,7 +1535,7 @@ app.whenReady().then(async () => {
         const allowed = ['index.html', 'app.js', 'map-geometry.js', 'map-terrain.js', 'styles.css', 'tavern.css', 'themes.js', 'themes.css',
           'ambience.css', 'ambience.js', 'scene.css', 'story.js', 'story.css', 'session.js', 'session.css', 'workspace.css', 'icons.css',
           'shortcuts.js', 'campaign-tools.js', 'campaign-tools.css', 'sound-library.js', 'retro-audio.js', 'sound-tools.js', 'sound-tools.css',
-          'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
+          'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'player-labels.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
           'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
           'locations.js', 'locations.css', 'release-history.js', 'system-catalog.js', 'system-editor.js', 'random-tables.js',
           'table-tools.js', 'systems.css', 'interface-10.css', 'rubikon.css', 'token-selection.js',

@@ -139,7 +139,11 @@ const TokenStyle = (() => {
   const feet = (value, fallback, min, max) => Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
   const elevation = value => feet(value, 0, -9999, 9999);
   const vision = value => feet(value, 30, 5, 120);
-  return { frames, size, frame, manualFrame, frameFor, elevation, vision };
+  // The player view uses screen pixels, independent of the map's resolution.
+  const playerNameMin = value => Number.isFinite(value) ? Math.min(40, Math.max(9, Math.round(value))) : 20;
+  const playerOutline = value => ['white', 'custom', 'rainbow', 'off'].includes(value) ? value : 'white';
+  const outlineColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : '#ffca69';
+  return { frames, size, frame, manualFrame, frameFor, elevation, vision, playerNameMin, playerOutline, outlineColor };
 })();
 
 if (typeof module !== 'undefined') module.exports = TokenStyle;

@@ -1,4 +1,20 @@
-function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, expand, isExpanded, readOnly, editItem, editPortal, assetURL }) {
+// Read the same defaults and safe values in the renderer and the campaign reducer.
+const MapLighting = (() => {
+  const defaults = { color: '#ffd38b', intensity: 55, animation: 'steady' };
+  const animations = ['steady', 'fire', 'pulse', 'shimmer'];
+  function style(source, fallback = defaults) {
+    return {
+      color: typeof source.color === 'string' && /^#[\da-f]{6}$/i.test(source.color) ? source.color.toLowerCase() : fallback.color,
+      animation: animations.includes(source.animation) ? source.animation : fallback.animation,
+      intensity: Number.isFinite(source.intensity) ? Math.min(100, Math.max(1, Math.round(source.intensity))) : fallback.intensity,
+    };
+  }
+  return { defaults, style };
+})();
+if (typeof module !== 'undefined') module.exports = MapLighting;
+
+function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, expand, isExpanded, readOnly, editItem, editPortal, assetURL,
+  openDialog, closeDialog, context }) {
   const get = id => document.getElementById(id);
   const view = get('map-viewport'), toolbar = get('terrain-toolbar');
   const overlay = get('terrain-preview'), fogLayer = get('map-fog');
@@ -7,16 +23,18 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
   const tools = toolbar.querySelectorAll('[data-terrain-tool]');
   let editing = false, tool = 'select', selected = null, draft = null, acceptedMap, acceptedCampaign;
   let fogKey, exploredKey = '', exploredCells, visible = new Set(), cancelDrawing;
-  let lastDrawings, lastTerrain, lastLightGrid, lastLightWalls, lastLights = [], inkViewBox;
+  let lastDrawings, lastTerrain, lastLightGrid, lastLightWalls, inkViewBox;
+  const lightNodes = new Map();
+  let lightBrush = MapLighting.defaults, lightEdit;
   let wallTerrain, walls, itemsKey = [], doorsKey = [], lastActors, visionActors;
   let sightCache = new Map(), sightCacheWalls, sightCacheMap;
   const terrainColors = { wall: '#e99c75', window: '#8ed0ea' };
   const labels = {
-    select: 'Выбери объект щелчком',
+    select: 'Выбери объект · ПКМ по центру света — настройки',
     wall: 'Проведи стену между двумя точками · Shift без привязки',
     door: 'Проведи дверь в проёме · Shift без привязки',
     window: 'Проведи окно в проёме · обзор в пределах одной клетки',
-    light: 'Потяни от источника, чтобы задать радиус',
+    light: 'Потяни от центра для радиуса · ПКМ по центру для настройки',
     pen: 'Веди мышью по карте, чтобы рисовать',
     eraser: 'Щёлкни по линии или по центру источника света',
   };
@@ -75,30 +93,51 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     return ctx;
   }
 
+  function paintLight(node, { color, animation, intensity }) {
+    node.style.setProperty('--light-color', color);
+    node.style.setProperty('--light-edge', color === MapLighting.defaults.color ? '#ee9633' : color);
+    node.style.setProperty('--light-intensity', intensity / 100);
+    node.dataset.animation = animation;
+  }
+
   function renderLights(terrain, walls, zoom, grid) {
     const layer = get('map-lights');
     if (layer.style.getPropertyValue('--terrain-zoom') !== String(zoom)) layer.style.setProperty('--terrain-zoom', zoom);
     if (lastTerrain === terrain && lastLightGrid === grid) return;
-    const gridChanged = lastLightGrid !== grid;
+    const wallsChanged = lastLightWalls !== walls || walls.length > 0 && lastLightGrid !== grid;
     lastTerrain = terrain;
     lastLightGrid = grid;
-    const lights = terrain.filter(item => item.kind === 'light');
-    const unchanged = lastLightWalls === walls && lastLights.length === lights.length && lastLights.every((light, index) =>
-      light === lights[index] || light.radius === lights[index].radius && light.a.x === lights[index].a.x && light.a.y === lights[index].a.y);
-    if (unchanged && (walls.length === 0 || !gridChanged)) return;
     lastLightWalls = walls;
-    lastLights = lights;
-    layer.replaceChildren(...lights.map(({ a, radius }) => {
-      const light = document.createElement('span');
-      light.className = 'scene-light';
-      light.style.setProperty('--light-left', (a.x - radius) + 'px');
-      light.style.setProperty('--light-top', (a.y - radius) + 'px');
-      light.style.setProperty('--light-size', (radius * 2) + 'px');
-      const points = MapGeometry.lightPolygon(a, radius, walls, grid).map(point =>
-        `${(50 + (point.x - a.x) / radius * 50).toFixed(2)}% ${(50 + (point.y - a.y) / radius * 50).toFixed(2)}%`);
-      light.style.clipPath = `polygon(${points.join(',')})`;
-      return light;
-    }));
+    // Keep clips and animation phases when a different source or a map item changes.
+    const sources = terrain.filter(item => item.kind === 'light');
+    const ids = new Set(sources.map(item => item.id));
+    for (const [id, { node }] of lightNodes) {
+      if (ids.has(id)) continue;
+      node.remove();
+      lightNodes.delete(id);
+    }
+    let cursor = layer.firstElementChild;
+    for (const source of sources) {
+      const { id, a, radius } = source;
+      const previous = lightNodes.get(id);
+      const node = previous?.node ?? document.createElement('span');
+      if (!previous) {
+        node.className = 'scene-light light-glow';
+        node.style.setProperty('--light-delay', `-${(parseInt(id, 16) % 3100) || 0}ms`);
+      }
+      if (node === cursor) cursor = cursor.nextElementSibling;
+      else layer.insertBefore(node, cursor);
+      if (previous?.source !== source) paintLight(node, MapLighting.style(source));
+      if (!previous || wallsChanged || previous.source.radius !== radius || previous.source.a.x !== a.x || previous.source.a.y !== a.y) {
+        node.style.setProperty('--light-left', (a.x - radius) + 'px');
+        node.style.setProperty('--light-top', (a.y - radius) + 'px');
+        node.style.setProperty('--light-size', (radius * 2) + 'px');
+        const points = MapGeometry.lightPolygon(a, radius, walls, grid).map(point =>
+          `${(50 + (point.x - a.x) / radius * 50).toFixed(2)}% ${(50 + (point.y - a.y) / radius * 50).toFixed(2)}%`);
+        node.style.clipPath = `polygon(${points.join(',')})`;
+      }
+      lightNodes.set(id, { source, node });
+    }
   }
 
   function renderEditor(terrain = getState().terrain) {
@@ -109,7 +148,8 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     const unit = Math.max(1, Math.min(width / zoom, height / zoom) / 550);
     for (const item of draft ? [...terrain, draft] : terrain) {
       const accent = item === draft || item.id === selected;
-      ctx.strokeStyle = accent ? '#fff0b8' : terrainColors[item.kind] ?? (item.open ? '#add19a' : '#ffd18e');
+      const color = item.kind === 'light' ? MapLighting.style(item).color : terrainColors[item.kind];
+      ctx.strokeStyle = accent ? '#fff0b8' : color ?? (item.open ? '#add19a' : '#ffd18e');
       ctx.fillStyle = ctx.strokeStyle;
       ctx.lineWidth = unit * (accent ? 3 : 2);
       ctx.setLineDash(item.kind === 'window' || item.kind === 'door' && item.open ? [unit * 5, unit * 4] : []);
@@ -118,6 +158,16 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       else if (item.kind === 'light') ctx.arc(item.a.x, item.a.y, Math.max(1, item.radius), 0, Math.PI * 2);
       else { ctx.moveTo(item.a.x, item.a.y); ctx.lineTo(item.b.x, item.b.y); }
       ctx.stroke();
+      if (item.kind === 'light') {
+        ctx.beginPath();
+        ctx.arc(item.a.x, item.a.y, unit * 4, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#211b17';
+        ctx.lineWidth = unit * 1.5;
+        ctx.stroke();
+        continue;
+      }
       for (const end of [item.a, item.b].filter(Boolean)) {
         ctx.fillRect(end.x - 2 * unit, end.y - 2 * unit, 4 * unit, 4 * unit);
       }
@@ -248,6 +298,8 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     get('terrain-hint').textContent = labels[tool];
     get('terrain-remove').hidden = !item;
     get('edit-map-item').hidden = item?.kind !== 'item';
+    get('edit-map-light').hidden = item?.kind !== 'light' && tool !== 'light';
+    get('edit-map-light').textContent = item?.kind === 'light' ? 'Изменить свет' : 'Настроить свет';
     get('edit-map-portal').hidden = item?.kind !== 'portal';
     get('terrain-door').hidden = item?.kind !== 'door';
     get('terrain-door').textContent = item?.open ? 'Закрыть дверь' : 'Открыть дверь';
@@ -264,6 +316,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       lastDrawings = null;
       strokes.replaceChildren();
       itemsKey = [];
+      lightBrush = MapLighting.defaults;
       selected = draft = null;
     }
     if (editing && !isExpanded()) {
@@ -419,7 +472,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       return true;
     }
     if (tool === 'select') {
-      const nearest = nearestTerrain(state.terrain, point, threshold);
+      const nearest = lightAt(event) ?? nearestTerrain(state.terrain, point, threshold);
       selected = nearest?.id ?? null;
       syncEditor(state.terrain);
       renderEditor();
@@ -429,7 +482,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     const kind = tool, free = event.shiftKey || kind === 'light';
     const start = snap(point, free);
     const make = end => kind === 'light'
-      ? { kind, a: start, radius: Math.hypot(end.x - start.x, end.y - start.y) }
+      ? { ...lightBrush, kind, a: start, radius: Math.hypot(end.x - start.x, end.y - start.y) }
       : { kind, a: start, b: end };
     draft = make(start);
     const pointer = event.pointerId;
@@ -457,12 +510,76 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       const item = make(snap(getPoint(e), free));
       cancel();
       if (kind === 'light') {
-        if (item.radius < 8) item.radius = state.map.grid * 3;
+        if (item.radius < 8) item.radius = lightBrush.radius ?? state.map.grid * 3;
       } else if (Math.hypot(item.a.x - item.b.x, item.a.y - item.b.y) < 2) return;
       dispatch('terrain:add', item, context);
     }, options);
     return true;
   }
+
+  // Hit-test the centre in screen pixels so rotation, stretch and tiny fitted maps work alike.
+  function lightAt(event) {
+    let nearest, distance = 12;
+    for (const { source, node } of lightNodes.values()) {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      const d = Math.hypot(event.clientX - left - width / 2, event.clientY - top - height / 2);
+      if (d <= distance) { nearest = source; distance = d; }
+    }
+    return nearest;
+  }
+  const lightForm = get('map-light-form');
+  const lightDialog = get('map-light-dialog');
+  function readLight() {
+    return { color: get('map-light-color').value, animation: get('map-light-animation').value,
+      intensity: get('map-light-intensity').valueAsNumber, radius: get('map-light-radius').valueAsNumber };
+  }
+  function previewLight() {
+    const options = readLight();
+    get('map-light-percent').value = options.intensity + '%';
+    paintLight(get('map-light-preview'), options);
+  }
+  function openLight(source) {
+    if (readOnly || !editing) return;
+    lightEdit = { id: source?.id, context: context() };
+    const values = source ?? lightBrush;
+    const { color, animation, intensity } = MapLighting.style(values);
+    get('map-light-color').value = color;
+    get('map-light-animation').value = animation;
+    get('map-light-intensity').value = intensity;
+    lightEdit.radius = values.radius ?? getState().map.grid * 3;
+    get('map-light-radius').value = Math.round(lightEdit.radius);
+    get('map-light-title').textContent = source ? 'Источник света' : 'Новые источники света';
+    get('map-light-hint').textContent = source ? 'Игроки увидят изменения после нажатия «Применить».'
+      : 'Эти настройки действуют до смены карты. Щёлкни, чтобы поставить свет с этим радиусом, или протяни мышью, чтобы задать другой.';
+    previewLight();
+    openDialog('map-light-dialog');
+  }
+  view.addEventListener('contextmenu', event => {
+    if (readOnly || !editing || event.defaultPrevented || cancelDrawing) return;
+    const item = lightAt(event);
+    if (!item) return;
+    event.preventDefault();
+    openLight(item);
+  });
+  get('edit-map-light').onclick = () => openLight(lightNodes.get(selected)?.source);
+  lightForm.oninput = previewLight;
+  lightForm.onsubmit = async event => {
+    event.preventDefault();
+    if (readOnly || !lightEdit || !lightDialog.open) return;
+    const edit = lightEdit, options = readLight();
+    if (edit.id) {
+      // Recolouring alone should preserve the exact radius drawn with the mouse.
+      if (options.radius === Math.round(edit.radius)) options.radius = edit.radius;
+      const result = await dispatch('terrain:edit-light', { id: edit.id, ...options }, edit.context);
+      if (!result?.ok || edit !== lightEdit) return;
+    } else lightBrush = options;
+    closeDialog(lightDialog);
+  };
+  lightDialog.addEventListener('close', () => {
+    if (lightDialog.open) return;
+    lightEdit = null;
+    get('map-light-preview').dataset.animation = 'steady';
+  });
 
   const toggleFog = () => dispatch('fog:enabled', { enabled: !getState().fog.enabled });
   get('toggle-fog').onclick = toggleFog;

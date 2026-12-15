@@ -124,7 +124,8 @@ async function checkGroup(app, page, directory) {
   await expect(tools).toBeVisible();
   await tools.locator('[data-token-quick=reveal]').click();
   await expect(players.locator('.token-name')).toHaveText(['Часовой', 'Искра']);
-  await expect(players.locator('.token-name').last()).toHaveCSS('font-size', '17px');
+  await expect(page.locator('.token-name').last()).toHaveCSS('font-size', '17px');
+  await expect(players.locator('.token-name').last()).toHaveCSS('font-size', '20px');
   await expect(players.locator('.token-health-crystal')).toHaveCount(1);
   await expect(players.locator(`[data-token="${guard}"] .token-hp`)).toHaveCount(0);
   await expect(players.locator(`[data-token="${hero}"] .token-hp`)).toHaveText('8/12');

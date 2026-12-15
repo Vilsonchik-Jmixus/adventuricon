@@ -292,6 +292,7 @@
           <button type="button" id="edit-map-portal" hidden data-pixel-icon="pen">Изменить переход</button>
           <button type="button" id="pin-map-note" data-pixel-icon="pin">Метка заметки</button>
           <button type="button" id="edit-map-item" hidden data-pixel-icon="pen">Изменить предмет</button>
+          <button type="button" id="edit-map-light" hidden data-pixel-icon="lantern">Настроить свет</button>
           <button type="button" id="terrain-door" hidden data-pixel-icon="door"></button>
           <button type="button" id="terrain-remove" hidden data-pixel-icon="trash">Удалить</button>
           <button type="button" id="close-terrain" class="small-button" data-pixel-icon="check">Готово</button>
@@ -475,6 +476,28 @@
   <dialog id="player-dialog">
     <div class="dialog-heading"><h2 data-pixel-icon="eye">Экран игроков</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
     <div class="player-options">
+      <fieldset id="player-token-settings">
+        <legend>Жетоны у игроков</legend>
+        <div class="player-token-controls">
+          <label for="player-name-min">Размер имён от <output id="player-name-value" for="player-name-min"></output></label>
+          <input id="player-name-min" type="range" min="9" max="40" step="1" value="20">
+          <label for="player-outline">Обводка жетонов</label>
+          <div class="player-rim-options">
+            <select id="player-outline">
+              <option value="white">Белая</option>
+              <option value="custom">Свой цвет</option>
+              <option value="rainbow">Радужная</option>
+              <option value="off">Без обводки</option>
+            </select>
+            <input id="player-outline-color" type="color" aria-label="Цвет обводки жетонов" value="#ffca69" hidden>
+          </div>
+        </div>
+        <div id="player-token-sample" aria-hidden="true">
+          <span class="token-name-badge"><span>Эль</span></span>
+          <span class="token-face"></span>
+        </div>
+        <p class="dialog-hint">Размер в пикселях экрана. Более крупные подписи сохраняют свой размер.</p>
+      </fieldset>
       <fieldset id="lan-link-settings">
         <legend>Экран по ссылке</legend>
         <p class="dialog-hint">Игроки подключаются из той же Wi-Fi сети. По ссылке видны карта и изображения, показанные из галереи.</p>
@@ -588,6 +611,36 @@
       <p><b>Музыка.</b> Выбери аудиофайл или вставь ссылку YouTube для загрузки MP3. Папка каждого трека меняется в его строке. В «Саундпаде» можно нажать кнопку звука или назначить ей свой эффект.</p>
       <p><b>Сохранения.</b> Кампания и медиа находятся в папке данных приложения и сохраняются при обновлении. Пароли вводятся на открытых сайтах.</p>
     </div>
+  </dialog>
+  <dialog id="map-light-dialog" aria-labelledby="map-light-title">
+    <form id="map-light-form">
+      <div class="dialog-heading">
+        <h2 id="map-light-title" data-pixel-icon="lantern">Источник света</h2>
+        <button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button>
+      </div>
+      <div id="map-light-sample" aria-hidden="true"><span id="map-light-preview" class="light-glow"></span></div>
+      <div class="form-row">
+        <label>Цвет свечения<input type="color" id="map-light-color" value="#ffd38b"></label>
+        <label>Анимация<select id="map-light-animation">
+          <option value="steady">Постоянный свет</option>
+          <option value="fire">Пламя</option>
+          <option value="pulse">Пульсация</option>
+          <option value="shimmer">Мерцание</option>
+        </select></label>
+      </div>
+      <div class="form-row">
+        <label>Радиус, пикс.<input type="number" id="map-light-radius" min="8" max="8192" step="any" required></label>
+        <label for="map-light-intensity"><span>Яркость <output id="map-light-percent" for="map-light-intensity"></output></span>
+          <input type="range" id="map-light-intensity" min="1" max="100" step="1" value="55">
+        </label>
+      </div>
+      <p class="dialog-hint" id="map-light-hint"></p>
+      <p class="dialog-hint" id="map-light-motion">В режиме уменьшенного движения свет остаётся постоянным.</p>
+      <div class="scene-confirm">
+        <button type="button" class="quiet" data-close-dialog>Отмена</button>
+        <button type="submit" class="primary-button" data-pixel-icon="check">Применить</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="map-item-dialog" aria-labelledby="item-title">
     <form id="map-item-form">
@@ -1152,6 +1205,7 @@
   <script src="dice.js"></script>
   <script src="portal-tools.js"></script>
   <script src="token-style.js"></script>
+  <script src="player-labels.js"></script>
   <script src="map-tools.js"></script>
   <script src="system-catalog.js"></script>
   <script src="rules-profile.js"></script>

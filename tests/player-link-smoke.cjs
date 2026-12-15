@@ -9,6 +9,11 @@ async function main() {
   const app = await _electron.launch({ executablePath: executablePath || require('electron'), args: executablePath ? [] : [path.resolve('.')], env });
   try {
     const master = await app.firstWindow();
+    await app.evaluate(({ clipboard }) => {
+      let copied = '';
+      clipboard.writeText = text => { copied = text; };
+      clipboard.readText = () => copied;
+    });
     await master.click('#player-settings');
     const opened = app.waitForEvent('window');
     await master.click('#lan-start');
@@ -66,6 +71,33 @@ async function main() {
     await expect(surface.locator('.token-name')).toHaveText(['Мира', 'Скрытый враг']);
     await expect(surface.locator('.token-health-crystal')).toHaveCount(1);
     await dispatch('token:visibility', { id: enemy.id, hidden: true });
+    const queueName = surface.locator('.turn-name');
+    const initials = surface.locator('.turn-portrait, .token-body');
+    const publicName = () => surface.evaluate(async () => {
+      const { state } = await dm.init();
+      return [state.mapCombatants[0].name, state.tokens[0].nameText];
+    });
+    await dispatch('token:settings', { id: hero.id, nameText: 'Странница' });
+    await expect(queueName).toHaveText('Странница');
+    await expect(initials).toHaveText(['С', 'С']);
+    await expect(queueName).toHaveAttribute('title', 'Странница');
+    await expect(surface.locator('.token')).toHaveAttribute('aria-label', 'Странница');
+    await dispatch('token:settings', { id: hero.id, nameDisplay: 'off' });
+    await expect(queueName).toHaveText('?');
+    await expect(initials).toHaveText(['?', '?']);
+    await expect(surface.locator('.token-name')).toBeHidden();
+    assert.deepEqual(await publicName(), ['?', undefined]);
+    await dispatch('token:settings', { id: hero.id, nameDisplay: null });
+    await expect(queueName).toHaveText('Странница');
+    await dispatch('map:settings', { tokenNames: 'hover' });
+    await expect(queueName).toHaveText('?');
+    assert.deepEqual(await publicName(), ['?', undefined]);
+    await dispatch('token:settings', { id: hero.id, nameDisplay: 'always' });
+    await expect(queueName).toHaveText('Странница');
+    await dispatch('token:settings', { id: hero.id, nameDisplay: null, nameText: null });
+    await expect(queueName).toHaveText('?');
+    await dispatch('map:settings', { tokenNames: 'always' });
+    await expect(queueName).toHaveText('Мира');
     const originalNamesFrame = await image.getAttribute('src');
     await dispatch('token:settings', { id: hero.id, nameText: 'Капитан Мира', nameSize: 20, nameColor: 'rainbow' });
     const name = surface.locator('.token-name');
@@ -77,6 +109,11 @@ async function main() {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, path.resolve('ui/assets/icon.png'));
     const asset = (await master.evaluate(() => dm.importFile('image'))).asset;
+    await dispatch('combatant:edit', { id: hero.id, image: asset });
+    await master.evaluate(id => dm.showPlayers('portrait', id, 'Разыскивается'), hero.id);
+    await expect(surface.locator('#player-scene-caption')).toHaveText('Разыскивается');
+    assert.equal(await surface.evaluate(async () => (await dm.init()).presentation.title), undefined);
+    await expect(master.locator('#display-label')).toContainText('Мира');
     const gallery = (await dispatch('gallery:add', { title: 'Иллюстрация', image: asset })).gallery[0];
     const mapFrame = await image.getAttribute('src');
     await master.evaluate(id => dm.showPlayers('gallery', id), gallery.id);

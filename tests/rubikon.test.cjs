@@ -111,6 +111,25 @@ test('placed token labels persist per map and leave previous defaults intact', a
   assert.deepEqual(migrateState(malformed).boards[0].tokens[0], placed());
 });
 
+test('player name floor and outline are per board, bounded, persistent and undoable', () => {
+  const state = initialState();
+  assert.equal(TokenStyle.playerNameMin(state.boards[0].map.playerNameMin), 20);
+  assert.equal(TokenStyle.playerOutline(undefined), 'white');
+  const action = { type: 'map:settings', payload: { playerNameMin: 56, playerOutline: 'custom', playerOutlineColor: '#ABCD00' } };
+  const changed = reducer(state, action);
+  const current = migrateState(JSON.parse(encodeCampaign(changed)));
+  const map = activeView(current).map;
+  assert.equal(map.playerNameMin, 40);
+  assert.equal(map.playerOutline, 'custom');
+  assert.equal(map.playerOutlineColor, '#abcd00');
+  const next = reducer(current, { type: 'map:create', payload: { title: 'Поле' } });
+  assert.equal(TokenStyle.playerNameMin(activeView(next).map.playerNameMin), 20);
+  const clipped = reducer(current, { type: 'map:settings', payload: { playerNameMin: 1, playerOutline: 'oops', playerOutlineColor: 'invalid' } });
+  assert.deepEqual(activeView(clipped).map, { ...map, playerNameMin: 9 });
+  const entry = rememberMapAction(action, state.boards[0], changed.boards[0]);
+  assert.equal(TokenStyle.playerNameMin(activeView(undoMapAction(changed, entry)).map.playerNameMin), 20);
+});
+
 test('map undo tracks each token label override and compares gradient stops by value', () => {
   let state = initialState();
   const apply = (type, payload) => { state = reducer(state, { type, payload }); };

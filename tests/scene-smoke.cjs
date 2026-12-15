@@ -110,8 +110,13 @@ async function main() {
   await master.click('[data-terrain-tool="wall"]');
   await drag(master, 128, 128, 128, 650);
   await master.click('[data-terrain-tool="light"]');
+  await master.click('#edit-map-light');
+  await master.fill('#map-light-color', '#f69137');
+  await master.selectOption('#map-light-animation', 'fire');
+  await master.locator('#map-light-form button[type=submit]').click();
   await drag(master, 96, 96, 212, 96);
   await expect(master.locator('.scene-light')).toHaveCount(1);
+  await expect(master.locator('.scene-light')).toHaveAttribute('data-animation', 'fire');
 
   await master.click('#create-map-item');
   await master.fill('#item-name', 'Кованый ключ');
@@ -168,6 +173,33 @@ async function main() {
   await expect(player.locator('#map-fog')).toBeVisible();
   await master.click('[data-map-group="draw"]');
   await master.click('#edit-terrain');
+  const lamp = await point(master, 96, 96);
+  await master.mouse.click(lamp.x, lamp.y, { button: 'right' });
+  await expect(master.locator('#map-light-color')).toHaveValue('#f69137');
+  await master.selectOption('#map-light-animation', 'pulse');
+  await master.fill('#map-light-color', '#7cbcff');
+  await master.fill('#map-light-radius', '164');
+  await master.locator('#map-light-intensity').press('End');
+  await expect(master.locator('#map-light-percent')).toHaveText('100%');
+  await expect(master.locator('#map-light-preview')).toHaveAttribute('data-animation', 'pulse');
+  await expect(player.locator('.scene-light')).toHaveAttribute('data-animation', 'fire');
+  if (process.env.DM_SCREEN_CAPTURE) await master.locator('#map-light-dialog').screenshot({ path: path.join(env.DM_SCREEN_DATA, 'light.png') });
+  await master.locator('#map-light-form button[type=submit]').click();
+  for (const screen of [master, player]) {
+    const glow = screen.locator('.scene-light');
+    await expect(glow).toHaveAttribute('data-animation', 'pulse');
+    await expect(glow).toHaveCSS('opacity', '1');
+    assert.equal(await glow.evaluate(node => node.style.getPropertyValue('--light-color')), '#7cbcff');
+    assert.equal(await glow.evaluate(node => node.style.getPropertyValue('--light-size')), '328px');
+  }
+  await master.click('#undo-map');
+  await expect(player.locator('.scene-light')).toHaveAttribute('data-animation', 'fire');
+  await click(master, 96, 96);
+  await master.click('#edit-map-light');
+  await master.selectOption('#map-light-animation', 'shimmer');
+  await master.keyboard.press('Escape');
+  await expect(master.locator('#map-light-dialog')).toBeHidden();
+  await expect(player.locator('.scene-light')).toHaveAttribute('data-animation', 'fire');
   await master.click('[data-terrain-tool="pen"]');
   await master.fill('#map-pen-color', '#e7354c');
   await master.selectOption('#map-pen-width', '12');
@@ -181,6 +213,7 @@ async function main() {
   await expect(playerStroke).toHaveCount(0);
   await master.selectOption('#map-select', dungeon);
   await expect(playerStroke).toHaveCount(1);
+  await expect(player.locator('.scene-light')).toHaveAttribute('data-animation', 'fire');
   await expect.poll(async () => (await state(master)).tokens[0].col).toBe(2);
   await expect(master.locator('.scene-item-name')).toHaveText('Кованый ключ');
   await expect.poll(() => {
@@ -190,6 +223,7 @@ async function main() {
     } catch { return null; }
   }).toBe('#e7354c');
   const saved = JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8'));
+  assert.equal(saved.boards.find(board => board.id === dungeon).terrain.find(item => item.kind === 'light').color, '#f69137');
   assert.equal(saved.boards.find(board => board.id === dungeon).tokens[0].col, 2);
   assert.equal(saved.boards.find(board => board.id === dungeon).drawings[0].color, '#e7354c');
   await master.click('[data-map-group="draw"]');

@@ -1,6 +1,7 @@
 const { randomUUID, randomInt } = require('node:crypto');
 const { roleOf, effectsFor, MANUAL_IDS, revealsFog } = require('./combat-rules.cjs');
 const Geometry = require('../ui/map-geometry.js');
+const MapLighting = require('../ui/map-terrain.js');
 const { blockingWalls, validCell, routeBlocked, distanceToSegment, visibleCells, footprintsOverlap } = Geometry;
 const { moveSound, ambientIds } = require('../ui/sound-library.js');
 const TokenStyle = require('../ui/token-style.js');
@@ -1091,7 +1092,8 @@ function reducer(state, action, changes, preferences = {}) {
         if (distanceToSegment(a, b, b) < 2) throw new Error('Нарисуй отрезок между двумя точками');
         board.terrain.push({ id: randomUUID(), kind: p.kind, a, b, open: false });
       } else {
-        board.terrain.push({ id: randomUUID(), kind: 'light', a, radius: clamp(finite(p.radius, board.map.grid * 3), 8, 8192) });
+        board.terrain.push({ id: randomUUID(), kind: 'light', a, radius: clamp(finite(p.radius, board.map.grid * 3), 8, 8192),
+          ...MapLighting.style(p) });
       }
       break;
     }
@@ -1110,6 +1112,14 @@ function reducer(state, action, changes, preferences = {}) {
         return entry;
       });
       s.activeMapId = target.id;
+      break;
+    }
+    case 'terrain:edit-light': {
+      const source = board.terrain.find(item => item.kind === 'light' && item.id === p.id);
+      if (!source) throw new Error('Источник света уже удалён');
+      const radius = Number.isFinite(p.radius) ? clamp(p.radius, 8, 8192) : source.radius;
+      const style = MapLighting.style(p, MapLighting.style(source));
+      board.terrain = replaceActive(board.terrain, source.id, item => ({ ...item, radius, ...style }));
       break;
     }
     case 'terrain:edit-item': {
@@ -1170,6 +1180,9 @@ function reducer(state, action, changes, preferences = {}) {
       if (typeof p.playerGrid === 'boolean') board.map.playerGrid = p.playerGrid;
       if (['always', 'hover', 'off'].includes(p.tokenNames)) board.map.tokenNames = p.tokenNames;
       if (Number.isFinite(p.tokenNameSize)) board.map.tokenNameSize = clamp(Math.round(p.tokenNameSize), 9, 26);
+      if (Number.isFinite(p.playerNameMin)) board.map.playerNameMin = TokenStyle.playerNameMin(p.playerNameMin);
+      if (p.playerOutline === TokenStyle.playerOutline(p.playerOutline)) board.map.playerOutline = p.playerOutline;
+      if (nameColorHex(p.playerOutlineColor)) board.map.playerOutlineColor = nameColorHex(p.playerOutlineColor);
       if (typeof p.playerHealth === 'boolean') board.map.playerHealth = p.playerHealth;
       if (['fit', 'fill', 'follow'].includes(p.playerFit)) board.map.playerFit = p.playerFit;
       if ([null, 0, 90, 180, 270].includes(p.playerRotation)) board.map.playerRotation = p.playerRotation;

@@ -398,7 +398,15 @@ function frameMarkup(id) {
   const [, , light, shade, shape, decoration, accent] = TokenStyle.frame(id);
   const cut = accent ? ' data-cut="stepped"' : '';
   const accentColor = accent ? `;--frame-accent:${accent}` : '';
-  return `<span class="pixel-token-frame" data-shape="${shape}" data-decoration="${decoration}"${cut} style="--frame-light:${light};--frame-shade:${shade}${accentColor}" aria-hidden="true"></span>`;
+  return `<span class="pixel-token-frame frame-shape" data-shape="${shape}" data-decoration="${decoration}"${cut} style="--frame-light:${light};--frame-shade:${shade}${accentColor}" aria-hidden="true"></span>`;
+}
+function playerRim(frame) {
+  return `<span class="token-rim frame-shape" data-shape="${TokenStyle.frame(frame)[4]}" aria-hidden="true"></span>`;
+}
+function playerTokenStyle(node, map) {
+  node.dataset.outline = TokenStyle.playerOutline(map.playerOutline);
+  node.style.setProperty('--rim-color', TokenStyle.outlineColor(map.playerOutlineColor));
+  node.style.setProperty('--player-name-min', TokenStyle.playerNameMin(map.playerNameMin) + 'px');
 }
 function mapWorldSize({ width, height }, mode) {
   if (mode === 'follow') {
@@ -435,6 +443,7 @@ function renderMap() {
   world.style.setProperty('--token-orientation', `${-boardLayout.rotation}deg`);
   MapGeometry.applyGrid(world, isPlayerMap && m.playerGrid !== undefined ? { ...m, visible: m.playerGrid } : m, zoom);
   world.style.setProperty('--token-name-size', (m.tokenNameSize ?? 12) + 'px');
+  if (isPlayerMap) playerTokenStyle(world, m);
   $('zoom-label').textContent = mode === 'follow' ? `${Math.round(zoom * 100)}%` : 'Авто';
   $('fit-map').setAttribute('aria-pressed', String(mode === 'fit'));
   syncMapTokenControls();
@@ -526,13 +535,15 @@ function renderMapTokens(zoom) {
       .map(({ label, value }) => label + ' ' + (typeof value === 'boolean' ? value ? '✓' : '—' : value));
     const details = [shownName, hp && `${hp} ${state.rules.health}`, height, ...shared, ...c.effects.map(effect => effect.name)].filter(Boolean).join(' · ');
     const html = `<button class="token ${c.hp === 0 ? 'dead' : ''} ${active ? 'active-turn' : ''} ${selected ? 'selected-token' : ''}" data-token="${c.id}" data-size="${size}" data-name-display="${escapeHTML(nameMode)}" title="${escapeHTML(details + (t.hidden ? ' · Скрыт от игроков' : '') + (isPlayerMap ? '' : ' · Пробел открывает действия'))}" aria-label="${escapeHTML(shownName || 'Жетон')}">
-      <span class="token-face">${avatar(c, 'token-body')}${frameMarkup(frame)}${t.hidden ? '<span class="token-secret" data-pixel-icon="eye" aria-label="Скрыт от игроков"></span>' : ''}
+      <span class="token-face">${isPlayerMap ? playerRim(frame) : ''}${avatar(c, 'token-body')}${frameMarkup(frame)}${t.hidden ? '<span class="token-secret" data-pixel-icon="eye" aria-label="Скрыт от игроков"></span>' : ''}
       <span class="token-overhead">
         ${height ? `<span class="token-elevation">${escapeHTML(height)}</span>` : ''}
         <span class="token-name token-name-badge" data-name-paint="${look.paint}" data-name-background="${look.background}" style="${look.style}"><span>${escapeHTML(label)}</span></span>
       </span>
-      ${hp ? `<span class="token-caption"><span class="token-hp" style="--hp-hue:${hue}"><i class="token-health-crystal" aria-hidden="true"></i>${hp}</span></span>` : ''}
-      ${isPlayerMap && shared.length ? `<span class="token-public-fields" title="${escapeHTML(shared.join(' · '))}">${escapeHTML(shared.slice(0, 3).join(' · '))}</span>` : ''}
+      ${hp || (isPlayerMap && shared.length) ? `<span class="token-caption">
+        ${hp ? `<span class="token-hp" style="--hp-hue:${hue}"><i class="token-health-crystal" aria-hidden="true"></i>${hp}</span>` : ''}
+        ${isPlayerMap && shared.length ? `<span class="token-public-fields" title="${escapeHTML(shared.join(' · '))}">${escapeHTML(shared.slice(0, 3).join(' · '))}</span>` : ''}
+      </span>` : ''}
       ${c.effects.length ? `<span class="token-conditions">${conditionChips(c, true)}</span>` : ''}</span>
     </button>`;
     tokenMarkup.set(c, { active, selected, hidden, elevation, frame, campaignId, nameMode, label,
@@ -553,6 +564,7 @@ function renderMapTokens(zoom) {
   if (isPlayerMap) {
     const visibleIds = new Set([...$('map-tokens').children].map(button => button.dataset.token));
     renderPlayerTurnOrder(visibleIds);
+    queuePlayerLabels();
     const unique = new Map(state.mapCombatants.filter(c => visibleIds.has(c.id)).flatMap(c => c.effects.map(effect => [effect.badge, effect.name])));
     const legend = $('map-condition-legend');
     const content = [...unique].filter(([badge, name]) => badge !== name)
@@ -1985,6 +1997,7 @@ const mapScene = createMapTerrain({
   dispatch, redraw: renderMap,
   expand: () => expandPanel('map'), isExpanded: () => expanded === 'map', readOnly: isPlayerMap,
   editItem: openMapItemEditor, editPortal: portal => portalTools?.edit(portal), assetURL,
+  openDialog, closeDialog, context: currentContext,
 });
 const portalTools = isPlayerMap || detachedPanel ? null : createPortalTools({
   getState: () => state, context: currentContext, selectedToken: () => selectedToken,
@@ -2378,8 +2391,17 @@ function centerMapCamera(camera) {
   const { x, y } = MapGeometry.transform(boardProjection.matrix, camera.x * boardLayout.zoom, camera.y * boardLayout.zoom);
   viewport.scrollTo(x - viewport.clientWidth / 2, y - viewport.clientHeight / 2);
 }
+let playerLabelsFrame;
+function queuePlayerLabels() {
+  if (playerLabelsFrame) return;
+  playerLabelsFrame = requestAnimationFrame(() => {
+    playerLabelsFrame = 0;
+    arrangePlayerLabels(viewport, $('map-world'), $('map-tokens'));
+  });
+}
 function paintPlayerMap() {
   if (!state) return;
+  queuePlayerLabels();
   const zoom = mapDrawingZoom();
   if (!boardProjection) layoutMap();
   if (mapMode() === 'follow' && mapCamera) centerMapCamera(mapCamera);
@@ -2419,7 +2441,13 @@ function layoutMap() {
   world.style.transform = `matrix(${boardProjection.matrix.join(',')})`;
   const [a, b, c, d] = boardProjection.matrix;
   const scaleX = Math.hypot(a, c), scaleY = Math.hypot(b, d);
-  const uniformScale = Math.sqrt(scaleX * scaleY);
+  if (isPlayerMap) {
+    const mapWidth = boardLayout.width * Math.abs(a) + boardLayout.height * Math.abs(c);
+    world.style.setProperty('--name-space', Math.max(1, Math.min(viewport.clientWidth, mapWidth) - 8) + 'px');
+    world.style.setProperty('--player-cell-scale', Math.min(scaleX, scaleY));
+  }
+  // Keep the player's labels in screen pixels, even on huge or rotated maps.
+  const uniformScale = isPlayerMap ? 1 : Math.sqrt(scaleX * scaleY);
   world.style.setProperty('--token-label-scale-x', uniformScale / scaleX);
   world.style.setProperty('--token-label-scale-y', uniformScale / scaleY);
   const fitted = boardLayout.mode !== 'follow';
@@ -2554,8 +2582,33 @@ function showMapPing({ x, y }) {
   $('map-world').append(ping);
   setTimeout(() => ping.remove(), 1200);
 }
+const playerNameMin = $('player-name-min'), playerOutline = $('player-outline'), playerColor = $('player-outline-color');
+const playerSample = $('player-token-sample');
+function previewPlayerTokens() {
+  const size = playerNameMin.valueAsNumber;
+  $('player-name-value').value = size + ' пикс.';
+  playerNameMin.setAttribute('aria-valuetext', size + ' пикс.');
+  playerColor.hidden = playerOutline.value !== 'custom';
+  playerTokenStyle(playerSample, { playerNameMin: size, playerOutline: playerOutline.value, playerOutlineColor: playerColor.value });
+}
+function syncPlayerTokens() {
+  const face = playerSample.querySelector('.token-face');
+  if (!face.firstChild) face.innerHTML = playerRim('sapphire') + avatar({ name: 'Эль' }, 'token-body') + frameMarkup('sapphire');
+  playerNameMin.value = TokenStyle.playerNameMin(state.map.playerNameMin);
+  playerOutline.value = TokenStyle.playerOutline(state.map.playerOutline);
+  playerColor.value = TokenStyle.outlineColor(state.map.playerOutlineColor);
+  previewPlayerTokens();
+}
+for (const [control, key] of [[playerNameMin, 'playerNameMin'], [playerOutline, 'playerOutline'], [playerColor, 'playerOutlineColor']]) {
+  control.oninput = previewPlayerTokens;
+  control.onchange = async () => {
+    const value = control === playerNameMin ? control.valueAsNumber : control.value;
+    if (!(await dispatch('map:settings', { [key]: value }, playerSettingsContext))?.ok) syncPlayerTokens();
+  };
+}
 $('player-settings').onclick = () => {
   playerSettingsContext = currentContext();
+  syncPlayerTokens();
   $('toggle-player-health').checked = state.map.playerHealth !== false;
   $('toggle-player-grid').checked = state.map.playerGrid ?? state.map.visible;
   $('toggle-player-blackout').checked = playerBlackout;
@@ -3258,7 +3311,7 @@ function readWindowState(value) {
     mapTools?.close();
     mapTemplates.select(null);
     tokenSelection?.close();
-    for (const id of ['grid-dialog', 'map-portal-editor', 'map-portal-travel', 'token-actions-dialog', 'token-group-dialog', 'map-template-dialog', 'remove-map-pin-dialog']) {
+    for (const id of ['grid-dialog', 'map-portal-editor', 'map-portal-travel', 'token-actions-dialog', 'token-group-dialog', 'map-template-dialog', 'map-light-dialog', 'remove-map-pin-dialog']) {
       if ($(id).open) closeDialog($(id));
     }
   }

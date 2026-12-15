@@ -35,6 +35,8 @@ let app;
   const pending = app.waitForEvent('window');
   await master.click('[data-detach="map"]');
   const player = await pending;
+  const playerErrors = [];
+  player.on('pageerror', error => playerErrors.push(error.message));
   await expect(player.locator('#map-viewport')).toHaveClass(/fitted-map/);
   const gaps = page => page.evaluate(() => {
     const image = document.querySelector('#map-image').getBoundingClientRect();
@@ -85,8 +87,28 @@ let app;
   const preview = await previewPending;
   await expect.poll(() => angle(preview)).toBe('-90deg');
   await master.click('#player-settings');
+  const playerName = player.locator('#map-tokens .token-name');
+  const screenFont = () => playerName.evaluate(node => {
+    const css = getComputedStyle(node);
+    return Math.round(parseFloat(css.fontSize) * node.getBoundingClientRect().height / parseFloat(css.height));
+  });
+  await expect.poll(screenFont).toBe(20);
+  await expect(master.locator('#player-outline')).toHaveValue('white');
+  await master.locator('#player-name-min').press('End');
+  await expect.poll(screenFont).toBe(40);
+  await expect(preview.locator('.token-name')).toHaveCSS('font-size', '40px');
+  await expect(master.locator('#map-tokens .token-name')).toHaveCSS('font-size', '12px');
+  await master.selectOption('#player-outline', 'custom');
+  await master.locator('#player-outline-color').fill('#30d0ff');
+  const rim = player.locator('#map-tokens .token-rim');
+  await expect.poll(() => rim.evaluate(node => getComputedStyle(node, '::before').backgroundColor)).toBe('rgb(48, 208, 255)');
+  await master.selectOption('#player-outline', 'off');
+  await expect(rim).toBeHidden();
+  await master.selectOption('#player-outline', 'rainbow');
+  await expect.poll(() => rim.evaluate(node => getComputedStyle(node, '::before').backgroundImage)).toContain('conic-gradient');
   await master.selectOption('#player-rotation', '0');
   await expect.poll(() => angle(player)).toBe('0deg');
+  await expect.poll(screenFont).toBe(40);
   await expect.poll(() => angle(preview)).toBe('0deg');
   assert.equal(await angle(master), '-90deg');
   await player.click('#rotate-player-left');
@@ -146,6 +168,8 @@ let app;
   }).toBe(270);
   const saved = JSON.parse(fs.readFileSync(path.join(env.DM_SCREEN_DATA, 'campaign.json'), 'utf8'));
   assert.deepEqual([saved.boards[0].map.rotation, saved.boards[0].map.playerRotation], [90, 270]);
+  assert.equal(saved.boards[0].map.playerNameMin, 40);
+  assert.equal(saved.boards[0].map.playerOutline, 'rainbow');
   await master.click('#player-settings');
   await master.selectOption('#player-rotation', '');
   await expect.poll(() => angle(player)).toBe('-90deg');
@@ -165,6 +189,20 @@ let app;
   await master.click('#open-combat-utilities');
   await master.click('#reset-order');
   await expect.poll(order).toEqual(['Тестовый игрок', 'Страж']);
+  await master.evaluate(async () => {
+    const { state } = await dm.init();
+    await dm.dispatch('map:settings', { playerFit: 'fit', playerRotation: 0 });
+    await dm.dispatch('token:move', { id: state.tokens[0].combatantId, col: 0, row: 0 });
+  });
+  await expect.poll(() => angle(player)).toBe('0deg');
+  await expect.poll(() => playerName.evaluate(node => {
+    const name = node.getBoundingClientRect();
+    const face = node.closest('.token-face').getBoundingClientRect();
+    const map = document.querySelector('#map-world').getBoundingClientRect();
+    return name.left >= map.left && name.top >= map.top &&
+      (name.top > face.bottom || name.left > face.right);
+  })).toBe(true);
+  assert.deepEqual(playerErrors, []);
   console.log('PASS: portrait map fills both screens, independent rotations sync to preview and persist, follow camera and token placement stay aligned.');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   if (!app) return;

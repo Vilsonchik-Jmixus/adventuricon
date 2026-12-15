@@ -38,9 +38,9 @@ function effectsFor(actor, profile) {
     ...(actor.durations?.[id] > 0 ? { rounds: actor.durations[id] } : {})
   }));
 }
-function playerMapActors(actors, shareHealth) {
+function playerMapActors(actors, shareHealth, aliases) {
   return actors.map(({ id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, frameManual, visionFeet, initiative, sharedFields }) => ({
-    id, name, image, role, effects, tokenSize, tokenFrame, frameManual, visionFeet, initiative,
+    id, name: aliases?.get(id) ?? name, image, role, effects, tokenSize, tokenFrame, frameManual, visionFeet, initiative,
     ...(shareHealth && mayShareHp({ role }) ? { hp, maxHp, sharedFields } : {})
   }));
 }
