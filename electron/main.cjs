@@ -20,6 +20,7 @@ const { createThumbnails } = require('./thumbnails.cjs');
 const { rememberMapAction, rememberTravel, undoMapAction } = require('./map-history.cjs');
 const { defaults: shortcutDefaults, validateShortcuts, restoreShortcuts, matchShortcut } = require('../ui/shortcuts.js');
 const { searchCampaign } = require('./campaign-search.cjs');
+const { readBook, editBook, bookReferences } = require('./adventure-book.cjs');
 const { pads, preferenceDefaults, padShortcut, moveSound } = require('../ui/sound-library.js');
 const { audioResponse } = require('./audio-response.cjs');
 const { localAddresses, startPlayerLink } = require('./player-link.cjs');
@@ -223,7 +224,8 @@ function playerTokens(tokens, nameMode = 'always') {
 const visibleTerrain = new WeakMap();
 function playerTerrain(terrain) {
   if (!visibleTerrain.has(terrain)) {
-    visibleTerrain.set(terrain, terrain.some(item => item.kind === 'portal') ? terrain.filter(item => item.kind !== 'portal') : terrain);
+    const privateItem = item => item.kind === 'portal' || item.kind === 'sound';
+    visibleTerrain.set(terrain, terrain.some(privateItem) ? terrain.filter(item => !privateItem(item)) : terrain);
   }
   return visibleTerrain.get(terrain);
 }
@@ -815,6 +817,22 @@ function setupIPC() {
       id, label: `Дверь ${index + 1} · ${Math.floor((a.x - board.map.offsetX) / board.map.grid)}, ${Math.floor((a.y - board.map.offsetY) / board.map.grid)}`
     })) };
   });
+  handle('adventure-book', (event, change) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('Книга доступна в главном окне мастера');
+    checkCampaign(change.expectedCampaignId);
+    if (closingForSave) throw new Error('Приложение закрывается');
+    if (change.action === 'open') {
+      const book = readBook(state.adventureBook);
+      state = { ...state, adventureBook: book };
+      return { ok: true, book, references: bookReferences(state) };
+    }
+    if (!state.adventureBook) throw new Error('Сначала открой книгу');
+    // No broadcast. Other surfaces never receive the manuscript or its images.
+    const next = { ...state, adventureBook: editBook(state.adventureBook, change) };
+    campaignWriter.save(store, next);
+    state = next;
+    return { ok: true };
+  });
   handle('campaign-search', (_, { query, expectedCampaignId }) => {
     checkCampaign(expectedCampaignId);
     return { ok: true, matches: searchCampaign(state, query) };
@@ -910,9 +928,10 @@ function setupIPC() {
     return { ok: true, addresses: playerLinkAddresses(), url: playerLink?.url ?? '', qr: playerLink?.qr ?? '' };
   });
   handle('sound-preferences', (_, values) => {
-    const { categories, enabled, volume, clicks, dice, effects, movement } = values;
+    const { categories, enabled, volume, clicks, book, dice, effects, movement } = values;
     saveSoundPreferences(normalizeSoundPreferences({ ...soundPreferences, categories: categories ?? soundPreferences.categories,
       enabled: enabled ?? soundPreferences.enabled, volume: volume ?? soundPreferences.volume, clicks: clicks ?? soundPreferences.clicks,
+      book: book ?? soundPreferences.book,
       dice: dice ?? soundPreferences.dice, effects: effects ?? soundPreferences.effects, movement: movement ?? soundPreferences.movement }));
     return { ok: true };
   });
@@ -954,8 +973,10 @@ function setupIPC() {
     await fs.promises.copyFile(file, path.join(soundpadMedia, asset), fs.constants.COPYFILE_EXCL);
     return { ok: true, asset, title: path.basename(file, path.extname(file)) };
   });
-  handle('soundpad-cancel', () => {
-    soundpadImport?.stop();
+  handle('soundpad-cancel', (event, scope = 'soundpad-import') => {
+    if (soundpadImport?.scope === scope && (scope === 'soundpad-import' || event.sender === mainWindow.webContents)) {
+      soundpadImport.stop();
+    }
     return { ok: true };
   });
   handle('sound-pad', (_, id) => {
@@ -1012,7 +1033,31 @@ function setupIPC() {
     sendAll('status', { scope: 'appearance-theme', theme: id });
     return { ok: true };
   });
-  handle('dispatch', (event, action) => {
+  handle('map-sound-import', async (event, { file, url }) => {
+    if (event.sender !== mainWindow.webContents || campaignBusy) throw new Error('Открой карту в основной ширме');
+    const campaign = campaigns.index.active, directory = assets;
+    if (typeof url === 'string') {
+      if (url.length > 4096) throw new Error('Ссылка слишком длинная');
+      const result = await importSoundpadYoutube(event.sender, url, directory, 'map-sound-import');
+      checkCampaign(campaign);
+      return result;
+    }
+    if (file === undefined) {
+      const pick = await dialog.showOpenDialog(mainWindow, { title: 'Звук на карте', properties: ['openFile'],
+        filters: [{ name: 'MP3', extensions: ['mp3'] }] });
+      if (pick.canceled || !pick.filePaths.length) return { ok: false, canceled: true };
+      file = pick.filePaths[0];
+    }
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.mp3$/i.test(file)) throw new Error('Выбери MP3 с компьютера');
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile() || !stat.size || stat.size > 1024 ** 3) throw new Error('Нужен непустой MP3 до 1 ГБ');
+    const asset = randomUUID() + '.mp3';
+    checkCampaign(campaign);
+    await fs.promises.copyFile(file, path.join(directory, asset), fs.constants.COPYFILE_EXCL);
+    checkCampaign(campaign);
+    return { ok: true, asset, title: path.parse(file).name };
+  });
+  handle('dispatch', async (event, action) => {
     if (playerSurface(event.sender)) throw new Error('Экраном управляет мастер');
     if (!action || typeof action.type !== 'string') throw new Error('Неверная команда');
     if (action.type.startsWith('workspace:') && event.sender !== mainWindow?.webContents) throw new Error('Открой настройки в ширме');
@@ -1026,6 +1071,23 @@ function setupIPC() {
         const image = assetName(value);
         if (!/\.(png|jpe?g|webp|gif)$/i.test(image) || !fs.existsSync(path.join(assets, image))) throw new Error('Изображение заметки отсутствует');
       }
+    }
+    if (action.type === 'map:battlemap') {
+      if (campaignBusy || event.sender !== mainWindow.webContents) throw new Error('Открой карту в основной ширме');
+      const entry = require('../ui/battlemaps.js').get(action.payload?.id);
+      if (!entry) throw new Error('Карта отсутствует в библиотеке');
+      const campaign = campaigns.index.active, image = randomUUID() + '.webp';
+      const destination = path.join(assets, image);
+      await fs.promises.copyFile(path.join(__dirname, '..', 'ui', entry.image), destination, fs.constants.COPYFILE_EXCL);
+      checkCampaign(campaign);
+      if (campaignBusy) throw new Error('Дождись смены кампании');
+      return commit({ type: 'map:create', payload: { ...action.payload, title: entry.title, fog: action.payload.fogEnabled,
+        image, grid: entry.grid, wallPlan: action.payload.walls === false ? null : entry.id } });
+    }
+    if (action.type === 'map:create' && action.payload?.image) assetName(action.payload.image);
+    if (['terrain:add', 'terrain:edit-sound'].includes(action.type) && action.payload?.asset) {
+      const name = assetName(action.payload.asset);
+      if (!/\.mp3$/i.test(name) || !fs.existsSync(path.join(assets, name))) throw new Error('Звук отсутствует в кампании');
     }
     if (action.type === 'music:add') assetName(action.payload?.asset);
     if (action.type === 'gallery:add') {
@@ -1425,21 +1487,21 @@ function soundpadFileExists(asset) {
   return typeof asset === 'string' && padAsset.test(asset) &&
     fs.statSync(path.join(soundpadMedia, asset), { throwIfNoEntry: false })?.isFile();
 }
-async function importSoundpadYoutube(owner, url) {
+async function importSoundpadYoutube(owner, url, directory = soundpadMedia, scope = 'soundpad-import') {
   const id = youtubeVideoId(url);
   if (!id) throw new Error('Вставь ссылку на отдельное видео YouTube');
   if (soundpadImport) throw new Error('Дождись завершения предыдущей загрузки');
   const media = app.isPackaged ? path.join(process.resourcesPath, 'media') : path.join(__dirname, '..', '.tools', 'media');
   const { downloader, ffmpeg } = mediaTools(media);
   if (!downloader || !ffmpeg) throw new Error('Для загрузки с YouTube нужны yt-dlp и FFmpeg. Можно добавить MP3 с компьютера.');
-  fs.mkdirSync(soundpadMedia, { recursive: true });
+  fs.mkdirSync(directory, { recursive: true });
   let imported;
   const report = (phase, text) => {
-    if (!owner.isDestroyed()) owner.send('status', { scope: 'soundpad-import', phase, text });
+    if (!owner.isDestroyed()) owner.send('status', { scope, phase, text });
   };
-  const job = beginMusicImport({ assets: soundpadMedia, downloader, ffmpeg,
+  const job = beginMusicImport({ assets: directory, downloader, ffmpeg,
     source: `https://www.youtube.com/watch?v=${id}`, nodePath: process.execPath, report, save: file => { imported = file; } });
-  soundpadImport = job;
+  soundpadImport = { ...job, scope };
   try {
     const result = await job.done;
     return result.ok ? { ok: true, asset: imported.asset, title: imported.title } : result;
@@ -1513,7 +1575,7 @@ app.whenReady().then(async () => {
       if (u.hostname !== 'app') return new Response('Forbidden', { status: 403 });
       let file;
       const relative = u.pathname.slice(1) || 'index.html';
-      if (bundledAssets.has(relative)) {
+      if (bundledAssets.has(relative) || /^assets\/(?:battlemaps\/(?:thumbs\/)?[a-z0-9_-]+\.webp|map-sounds\/[a-z0-9_-]+\.mp3)$/.test(relative)) {
         file = path.join(__dirname, '..', 'ui', relative);
       }
       else if (u.pathname.startsWith('/assets/')) {
@@ -1532,7 +1594,7 @@ app.whenReady().then(async () => {
         file = path.join(soundpadMedia, name);
       }
       else {
-        const allowed = ['index.html', 'app.js', 'map-geometry.js', 'map-terrain.js', 'styles.css', 'tavern.css', 'themes.js', 'themes.css',
+        const allowed = ['index.html', 'app.js', 'battlemaps.js', 'battlemaps.css', 'map-sound-library.js', 'map-audio.js', 'map-audio.css', 'adventure-book.js', 'adventure-book.css', 'map-geometry.js', 'map-terrain.js', 'styles.css', 'tavern.css', 'themes.js', 'themes.css',
           'ambience.css', 'ambience.js', 'scene.css', 'story.js', 'story.css', 'session.js', 'session.css', 'workspace.css', 'icons.css',
           'shortcuts.js', 'campaign-tools.js', 'campaign-tools.css', 'sound-library.js', 'retro-audio.js', 'sound-tools.js', 'sound-tools.css',
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'player-labels.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',

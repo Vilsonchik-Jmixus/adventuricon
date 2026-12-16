@@ -167,6 +167,14 @@ function createSoundTools({ retro, api, result, openDialog, toast }) {
     else if (slot.sound) retro.play(slot.sound, null, false, 0, `slot:${id}`, slot.loop);
     if (slot.loop && (slot.sound || slot.asset)) { manualLoops.set(id, true); reportActive(); }
   }
+  let bookSound;
+  function playBook(open = false) {
+    if (!preferences.enabled || !preferences.book || !preferences.volume) return;
+    bookSound?.pause();
+    bookSound = new Audio('assets/map-sounds/' + (open ? 'book-open' : 'page-turn') + '.mp3');
+    bookSound.volume = preferences.volume;
+    bookSound.play().catch(() => {}); // Navigation still works without an audio output.
+  }
   function apply(next) {
     const current = next.profiles?.find(profile => profile.id === next.selectedProfile) ?? stockProfile;
     const key = JSON.stringify([current, current.id === stockProfile.id ? next.assignment : null, next.categories]);
@@ -179,6 +187,10 @@ function createSoundTools({ retro, api, result, openDialog, toast }) {
       }
     }
     preferences = next;
+    if (bookSound) {
+      if (!next.enabled || !next.book) bookSound.pause();
+      bookSound.volume = next.volume;
+    }
     for (const input of fields.querySelectorAll('[data-sound-option]')) {
       const value = next[input.dataset.soundOption];
       if (input.type === 'range') input.value = Math.round(value * 100);
@@ -234,7 +246,7 @@ function createSoundTools({ retro, api, result, openDialog, toast }) {
   document.addEventListener('click', event => {
     if (!event.isTrusted && document.documentElement.hasAttribute('data-tutorial-opening')) return;
     const button = event.target.closest('button');
-    if (!button || button.disabled || button.closest('#sound-pad, #sound-options') || button.id === 'sound-preview-step' ||
+    if (!button || button.disabled || button.closest('#sound-pad, #sound-options, #adventure-book, #adventure-book-dialog, #ab-picker') || button.id === 'sound-preview-step' ||
         button.matches('#dice-form [type=submit]') ||
         button.matches('[data-roll-actor], [data-roll-role]') || !preferences.enabled || !preferences.clicks) return;
     if (retro) retro.play('click', 'clicks');
@@ -248,7 +260,7 @@ function createSoundTools({ retro, api, result, openDialog, toast }) {
         category: slot.category, loop: slot.loop }];
     });
   }
-  return { apply, status, setActive, shortcut, trigger, entries, importStatus: editor.importStatus };
+  return { apply, status, setActive, shortcut, trigger, entries, playBook, importStatus: editor.importStatus };
 }
 
 function createSoundpadEditor({ api, result, openDialog, getPreferences }) {

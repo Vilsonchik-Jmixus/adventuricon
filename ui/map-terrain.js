@@ -13,7 +13,7 @@ const MapLighting = (() => {
 })();
 if (typeof module !== 'undefined') module.exports = MapLighting;
 
-function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, expand, isExpanded, readOnly, editItem, editPortal, assetURL,
+function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, expand, isExpanded, readOnly, editItem, editPortal, assetURL, toast,
   openDialog, closeDialog, context }) {
   const get = id => document.getElementById(id);
   const view = get('map-viewport'), toolbar = get('terrain-toolbar');
@@ -29,12 +29,15 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
   let wallTerrain, walls, itemsKey = [], doorsKey = [], lastActors, visionActors;
   let sightCache = new Map(), sightCacheWalls, sightCacheMap;
   const terrainColors = { wall: '#e99c75', window: '#8ed0ea' };
+  const sounds = readOnly ? null : createMapAudio({ getState, getPoint, assetURL, toast, context, openDialog, closeDialog, dispatch,
+    soundTool: () => editing && tool === 'sound', selectSoundTool: () => toolbar.querySelector('[data-terrain-tool="sound"]').click() });
   const labels = {
     select: 'Выбери объект · ПКМ по центру света — настройки',
     wall: 'Проведи стену между двумя точками · Shift без привязки',
     door: 'Проведи дверь в проёме · Shift без привязки',
     window: 'Проведи окно в проёме · обзор в пределах одной клетки',
     light: 'Потяни от центра для радиуса · ПКМ по центру для настройки',
+    sound: 'Потяни для радиуса · ПКМ по ноте — настройки · Ctrl+V — MP3 или YouTube',
     pen: 'Веди мышью по карте, чтобы рисовать',
     eraser: 'Щёлкни по линии или по центру источника света',
   };
@@ -147,6 +150,12 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     const ctx = prepareCanvas(overlay, width / zoom, height / zoom);
     const unit = Math.max(1, Math.min(width / zoom, height / zoom) / 550);
     for (const item of draft ? [...terrain, draft] : terrain) {
+      if (item.kind === 'sound') {
+        if (item === draft || !draft && (tool === 'sound' || item.id === selected)) {
+          sounds?.draw(ctx, item, unit, wallsFor(terrain), item === draft || item.id === selected);
+        }
+        continue;
+      }
       const accent = item === draft || item.id === selected;
       const color = item.kind === 'light' ? MapLighting.style(item).color : terrainColors[item.kind];
       ctx.strokeStyle = accent ? '#fff0b8' : color ?? (item.open ? '#add19a' : '#ffd18e');
@@ -300,6 +309,8 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     get('edit-map-item').hidden = item?.kind !== 'item';
     get('edit-map-light').hidden = item?.kind !== 'light' && tool !== 'light';
     get('edit-map-light').textContent = item?.kind === 'light' ? 'Изменить свет' : 'Настроить свет';
+    get('edit-map-sound').hidden = item?.kind !== 'sound' && tool !== 'sound';
+    get('edit-map-sound').textContent = item?.kind === 'sound' ? 'Изменить звук' : 'Настроить звук';
     get('edit-map-portal').hidden = item?.kind !== 'portal';
     get('terrain-door').hidden = item?.kind !== 'door';
     get('terrain-door').textContent = item?.open ? 'Закрыть дверь' : 'Открыть дверь';
@@ -337,6 +348,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     renderFog(state, walls, preview, layout.width / layout.zoom, layout.height / layout.zoom);
     renderItems(state, layout);
     renderDoors(terrain, layout);
+    sounds?.position(layout.zoom, editing, tool);
   }
 
   function renderItems(state, layout) {
@@ -433,7 +445,9 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
         }
       }
       const candidates = state.terrain.filter(item => kind === 'all' ? item.kind !== 'item' : item.kind === kind);
-      const target = nearestTerrain(candidates, point, threshold);
+      const sound = sounds?.hit(event);
+      const target = candidates.find(source => source === sound) ??
+        nearestTerrain(candidates, point, threshold);
       if (target) dispatch('terrain:remove', { id: target.id }, context);
       return true;
     }
@@ -471,7 +485,8 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       }, options);
       return true;
     }
-    if (tool === 'select') {
+    const sound = sounds?.hit(event);
+    if (tool === 'select' && !sound) {
       const nearest = lightAt(event) ?? nearestTerrain(state.terrain, point, threshold);
       selected = nearest?.id ?? null;
       syncEditor(state.terrain);
@@ -479,10 +494,10 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       return true;
     }
     if (cancelDrawing) return true;
-    const kind = tool, free = event.shiftKey || kind === 'light';
-    const start = snap(point, free);
-    const make = end => kind === 'light'
-      ? { ...lightBrush, kind, a: start, radius: Math.hypot(end.x - start.x, end.y - start.y) }
+    const kind = sound ? 'sound' : tool, free = event.shiftKey || kind === 'light' || kind === 'sound';
+    const start = sound?.a ?? snap(point, free);
+    const make = end => kind === 'light' || kind === 'sound'
+      ? { ...(kind === 'light' ? lightBrush : {}), kind, a: start, radius: Math.hypot(end.x - start.x, end.y - start.y) }
       : { kind, a: start, b: end };
     draft = make(start);
     const pointer = event.pointerId;
@@ -509,6 +524,16 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
       if (!editing || getState().activeMapId !== context.expectedMapId) return cancel();
       const item = make(snap(getPoint(e), free));
       cancel();
+      if (kind === 'sound') {
+        if (sound) {
+          selected = sound.id;
+          syncEditor(state.terrain);
+          renderEditor();
+          if (Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) < 4) sounds.toggle(sound.id);
+          else dispatch('terrain:edit-sound', { id: sound.id, radius: Math.round(item.radius) }, context);
+        } else sounds.place(item);
+        return;
+      }
       if (kind === 'light') {
         if (item.radius < 8) item.radius = lightBrush.radius ?? state.map.grid * 3;
       } else if (Math.hypot(item.a.x - item.b.x, item.a.y - item.b.y) < 2) return;
@@ -562,6 +587,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     openLight(item);
   });
   get('edit-map-light').onclick = () => openLight(lightNodes.get(selected)?.source);
+  get('edit-map-sound').onclick = () => sounds?.open(getState().terrain.find(item => item.id === selected && item.kind === 'sound'));
   lightForm.oninput = previewLight;
   lightForm.onsubmit = async event => {
     event.preventDefault();
@@ -650,5 +676,7 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
     return false;
   }
   return { render, pointerDown, toggleFog, previewFog, tokenVisible,
+    syncSound: (state, campaign) => sounds?.sync(state, campaign),
+    dropSound: event => sounds?.drop(event), pastingSound: () => sounds?.pasting(),
     hideEditor: () => editing && (setEditing(false), true), isEditing: () => editing };
 }

@@ -1,0 +1,52 @@
+#map-sounds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+#map-sounds:not([data-editor=""]) { z-index: 5; }
+#map-sounds button {
+  --icon-size: 16px;
+  pointer-events: auto;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%) rotate(var(--token-orientation)) scale(var(--sound-scale, 1));
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  min-height: 0;
+  border: 2px solid #89cdd7;
+  border-radius: 50%;
+  background: #172731;
+  box-shadow: 0 0 0 1px #0d1520, 0 2px 3px #0008;
+}
+#map-sounds button[data-pixel-icon="music"]::before {
+  background: linear-gradient(#fff9c1 35%, #ffd388 35%, #ffc26c 80%, #ff9951 80%);
+  clip-path: polygon(24% 17%, 58% 17%, 58% 8%, 92% 8%, 92% 76%, 84% 76%, 84% 84%, 59% 84%, 59% 76%, 51% 76%, 51% 60%, 59% 60%, 59% 52%, 76% 52%, 76% 32%, 59% 32%, 59% 40%, 40% 40%, 40% 84%, 32% 84%, 32% 92%, 8% 92%, 8% 84%, 0 84%, 0 68%, 8% 68%, 8% 60%, 24% 60%);
+}
+#map-sounds [data-mode="auto"]::after {
+  content: '';
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  right: -2px;
+  bottom: -1px;
+  box-shadow: 0 0 0 1px #172731;
+  background: #ffe1a6;
+}
+#map-sounds button:hover, #map-sounds button[aria-pressed="true"] {
+  background: #2c6778;
+  border-color: #d2fcff;
+  box-shadow: 0 0 0 2px #55cde399, 0 0 10px 2px #83e5fb88;
+}
+#map-sounds:not([data-editor=""], [data-editor="sound"], [data-editor="select"], [data-editor="eraser"]) button,
+.placing-token #map-sounds button { pointer-events: none; }
+#map-sound-dialog { width: min(490px, 94vw); max-height: 92vh; overflow: auto; }
+#map-sound-form { gap: 12px; }
+#map-sound-form p { line-height: 1.45; }
+#map-sound-form .map-sound-import { display: flex; gap: 6px; }
+#map-sound-form .map-sound-import input { flex: 1; min-width: 0; }
+#map-sound-progress { overflow-wrap: anywhere; }
+#map-sound-listen { margin-right: auto; }
+#map-sound-form select { max-width: 100%; text-overflow: ellipsis; }

@@ -52,7 +52,7 @@
 .profile-shortcut { display: grid; grid-template-columns: 1fr 1.4fr minmax(64px, .7fr) auto; gap: 5px; align-items: end; }
 .profile-shortcut button { align-self: end; }
 #profile-table-checklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 6px 12px; }
-.checkbox-label { display: flex !important; flex-direction: row !important; align-items: center; gap: .45em; }
+.checkbox-label:not([hidden]) { display: flex !important; flex-direction: row !important; align-items: center; gap: .45em; }
 :is(#rules-settings-dialog, #table-current, #system-check-dialog) :is(input[type="checkbox"], input[type="radio"]) { width: auto; min-height: 0; flex: none; }
 .system-dice-faces { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 4px; }
 .system-dice-faces span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; font-variant-numeric: tabular-nums; }

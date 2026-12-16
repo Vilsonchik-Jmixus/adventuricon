@@ -2,6 +2,7 @@ const { randomUUID, randomInt } = require('node:crypto');
 const { roleOf, effectsFor, MANUAL_IDS, revealsFog } = require('./combat-rules.cjs');
 const Geometry = require('../ui/map-geometry.js');
 const MapLighting = require('../ui/map-terrain.js');
+const mapSoundPresets = new Set(require('../ui/map-sound-library.js').map(item => item.id));
 const { blockingWalls, validCell, routeBlocked, distanceToSegment, visibleCells, footprintsOverlap } = Geometry;
 const { moveSound, ambientIds } = require('../ui/sound-library.js');
 const TokenStyle = require('../ui/token-style.js');
@@ -463,6 +464,16 @@ function updateExploration(state, board) {
     board.fog.explored = [...explored, ...added].slice(-32000);
   }
 }
+function mapSoundSettings(p, grid) {
+  const asset = p.asset || null;
+  if (asset && (typeof asset !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.mp3$/i.test(asset))) {
+    throw new Error('Выбери MP3 из этой кампании');
+  }
+  const preset = asset ? null : text(p.preset, 64);
+  if (!asset && !mapSoundPresets.has(preset)) throw new Error('Выбери звук');
+  return { name: text(p.name, 80) || 'Звук', asset, preset, volume: clamp(Math.round(finite(p.volume, 65)), 0, 100),
+    radius: clamp(finite(p.radius, grid * 4), 8, 8192), loop: p.loop === true, trigger: p.trigger === 'auto' ? 'auto' : 'manual' };
+}
 const terrainPoint = point => {
   if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error('Укажи точку на карте');
   return { x: clamp(Math.round(point.x), 0, 512000), y: clamp(Math.round(point.y), 0, 512000) };
@@ -501,11 +512,24 @@ function copyForAction(state, type, p) {
   // Structural operations that touch several saved encounters still make a full transactional copy.
   const s = { ...state };
   if (/^(journal:|workspace:|table:)/.test(type)) return s;
-  if (type === 'map:floor-add') {
+  if (type === 'map:remove') return { ...s, boards: [...state.boards] };
+  if (type === 'battle:create' || type === 'battle:duplicate' || type === 'battle:remove') return { ...s, battles: [...state.battles] };
+  if (type === 'battle:save') return { ...s, battles: replaceActive(state.battles, state.activeBattleId, b => ({ ...b })) };
+  if (type === 'gallery:add') return { ...s, gallery: [...state.gallery] };
+  if (type === 'gallery:rename') return { ...s, gallery: replaceActive(state.gallery, p.id, item => ({ ...item })) };
+  if (type === 'bookmark:add') return { ...s, bookmarks: [...state.bookmarks] };
+  if (type === 'library:save') return { ...s, library: [...state.library] };
+  if (type === 'gallery:remove' || type === 'bookmark:remove' || type === 'library:remove') return s;
+  if (type === 'library:deploy') {
+    s.battles = replaceActive(state.battles, state.activeBattleId, b => ({ ...b, combatants: [...b.combatants] }));
+    if (p.place === true) s.boards = replaceActive(state.boards, state.activeMapId, b => ({ ...b, tokens: [...b.tokens] }));
+    return s;
+  }
+  if (type === 'map:floor-add' || type === 'map:create' || type === 'map:duplicate') {
     s.boards = [...state.boards];
     return s;
   }
-  if (/^(combat:|combatant:)/.test(type) && type !== 'combatant:remove') {
+  if (/^(combat:|combatant:)/.test(type)) {
     s.battles = replaceActive(state.battles, state.activeBattleId, battle => {
       const copy = { ...battle };
       if (['combatant:add', 'combatant:import', 'combatant:duplicate', 'combat:event-run'].includes(type)) copy.combatants = [...battle.combatants];
@@ -542,7 +566,7 @@ function copyForAction(state, type, p) {
     if (type === 'token:move' || type === 'token:move-group') s.battles = replaceActive(state.battles, state.activeBattleId, battle => ({ ...battle }));
     return s;
   }
-  if (type.startsWith('story:') && type !== 'story:remove') {
+  if (type.startsWith('story:')) {
     s.story = { ...state.story };
     if (type === 'story:move' || type === 'story:save') {
       s.story.notes = p.id ? replaceActive(state.story.notes, p.id, note => ({ ...note })) : [...state.story.notes];
@@ -561,8 +585,8 @@ function copyForAction(state, type, p) {
     s.layout = { ...state.layout, windows: { ...state.layout.windows }, preparation: { ...preparationSizes, ...state.layout.preparation } };
     return s;
   }
-  const { journal, rules, rulesSaved, sites, customTables, ...rest } = state;
-  return { ...structuredClone(rest), journal, rules, rulesSaved, sites, customTables };
+  const { journal, rules, rulesSaved, sites, customTables, adventureBook, ...rest } = state;
+  return { ...structuredClone(rest), journal, rules, rulesSaved, sites, customTables, adventureBook };
 }
 function reducer(state, action, changes, preferences = {}) {
   const p = action.payload || {};
@@ -635,9 +659,10 @@ function reducer(state, action, changes, preferences = {}) {
       const index = s.battles.findIndex(entry => entry.id === p.id);
       if (index < 0 || s.battles.length === 1) throw new Error('Оставь хотя бы один бой');
       const removed = s.battles.splice(index, 1)[0];
-      for (const scene of s.scenes) if (scene.battleId === removed.id) scene.battleId = null;
+      s.scenes = s.scenes.map(scene => scene.battleId === removed.id ? { ...scene, battleId: null } : scene);
       const ids = new Set(removed.combatants.map(c => c.id));
-      for (const savedBoard of s.boards) savedBoard.tokens = savedBoard.tokens.filter(t => !ids.has(t.combatantId));
+      s.boards = s.boards.map(b => b.tokens.some(t => ids.has(t.combatantId))
+        ? { ...b, tokens: b.tokens.filter(t => !ids.has(t.combatantId)) } : b);
       if (removed.id === s.activeBattleId) {
         const next = s.battles[Math.min(index, s.battles.length - 1)];
         s.activeBattleId = next.id;
@@ -648,6 +673,11 @@ function reducer(state, action, changes, preferences = {}) {
     case 'map:create': {
       const next = newBoard(text(p.title) || 'Новая карта');
       next.fog.enabled = p.fog === true;
+      if (p.image) {
+        next.map.image = text(p.image, 100);
+        next.map.grid = clamp(Math.round(finite(p.grid, 64)), 8, 512);
+        if (p.wallPlan) next.terrain = require('./battlemap-walls.cjs').battlemapWalls(p.wallPlan, next.map.grid);
+      }
       s.boards.push(next);
       s.activeMapId = next.id;
       break;
@@ -686,9 +716,11 @@ function reducer(state, action, changes, preferences = {}) {
       const index = s.boards.findIndex(entry => entry.id === p.id);
       if (index < 0 || s.boards.length === 1) throw new Error('Оставь хотя бы одну карту');
       s.boards.splice(index, 1);
-      for (const entry of s.boards) entry.terrain = entry.terrain.filter(item => item.kind !== 'portal' || item.targetMapId !== p.id);
-      for (const scene of s.scenes) if (scene.mapId === p.id) scene.mapId = null;
-      for (const entry of s.battles) if (entry.linkedMapId === p.id) entry.linkedMapId = null;
+      const orphaned = item => item.kind === 'portal' && item.targetMapId === p.id;
+      s.boards = s.boards.map(b => b.terrain.some(orphaned)
+        ? { ...b, terrain: b.terrain.filter(item => !orphaned(item)) } : b);
+      s.scenes = s.scenes.map(scene => scene.mapId === p.id ? { ...scene, mapId: null } : scene);
+      s.battles = s.battles.map(entry => entry.linkedMapId === p.id ? { ...entry, linkedMapId: null } : entry);
       if (s.activeMapId === p.id) s.activeMapId = s.boards[Math.min(index, s.boards.length - 1)].id;
       break;
     }
@@ -792,7 +824,8 @@ function reducer(state, action, changes, preferences = {}) {
     }
     case 'combatant:remove':
       battle.combatants = battle.combatants.filter(c => c.id !== p.id);
-      for (const savedBoard of s.boards) savedBoard.tokens = savedBoard.tokens.filter(t => t.combatantId !== p.id);
+      s.boards = s.boards.map(savedBoard => savedBoard.tokens.some(t => t.combatantId === p.id)
+        ? { ...savedBoard, tokens: savedBoard.tokens.filter(t => t.combatantId !== p.id) } : savedBoard);
       battle.history = battle.history.filter(entry => entry.id !== p.id);
       battle.acted = battle.acted.filter(id => id !== p.id);
       if (battle.manualOrder) battle.manualOrder = battle.manualOrder.filter(id => id !== p.id);
@@ -1073,9 +1106,14 @@ function reducer(state, action, changes, preferences = {}) {
       board.templates = board.templates.filter(template => template.id !== p.id);
       break;
     case 'terrain:add': {
+      if (p.kind === 'sound') {
+        if (board.terrain.filter(item => item.kind === 'sound').length >= 24) throw new Error('На карте уже 24 источника звука');
+        board.terrain.push({ id: randomUUID(), kind: 'sound', a: terrainPoint(p.a), ...mapSoundSettings(p, board.map.grid) });
+        break;
+      }
       if (!['wall', 'door', 'window', 'light', 'item', 'portal'].includes(p.kind)) throw new Error('Выбери инструмент карты');
       const light = p.kind === 'light';
-      if (board.terrain.filter(item => (item.kind === 'light') === light).length >= (light ? 24 : 400)) {
+      if (board.terrain.filter(item => item.kind !== 'sound' && (item.kind === 'light') === light).length >= (light ? 24 : 400)) {
         throw new Error('На карте слишком много объектов этого типа');
       }
       const a = terrainPoint(p.a);
@@ -1112,6 +1150,13 @@ function reducer(state, action, changes, preferences = {}) {
         return entry;
       });
       s.activeMapId = target.id;
+      break;
+    }
+    case 'terrain:edit-sound': {
+      const source = board.terrain.find(item => item.kind === 'sound' && item.id === p.id);
+      if (!source) throw new Error('Источник звука уже удалён');
+      const options = mapSoundSettings({ ...source, ...p }, board.map.grid);
+      board.terrain = replaceActive(board.terrain, source.id, item => ({ ...item, ...options }));
       break;
     }
     case 'terrain:edit-light': {
@@ -1252,8 +1297,9 @@ function reducer(state, action, changes, preferences = {}) {
     case 'story:remove':
       s.story.notes = s.story.notes.filter(note => note.id !== p.id);
       s.story.links = s.story.links.filter(link => link.from !== p.id && link.to !== p.id);
-      for (const savedBoard of s.boards) savedBoard.notePins = savedBoard.notePins.filter(pin => pin.noteId !== p.id);
-      for (const scene of s.scenes) if (scene.noteId === p.id) scene.noteId = null;
+      s.boards = s.boards.map(b => b.notePins.some(pin => pin.noteId === p.id)
+        ? { ...b, notePins: b.notePins.filter(pin => pin.noteId !== p.id) } : b);
+      s.scenes = s.scenes.map(scene => scene.noteId === p.id ? { ...scene, noteId: null } : scene);
       break;
     case 'story:link': {
       const { from, to } = p;

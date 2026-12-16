@@ -8,7 +8,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     ['tokens', 'Жетоны', 'people', ['reveal-hidden-enemies']],
     ['measure', 'Измерения', 'ruler', []],
     ['draw', 'Рисование', 'pen', ['edit-terrain']],
-    ['scene', 'Сцена', 'scene', ['import-map', 'paste-map']]
+    ['scene', 'Сцена', 'scene', ['open-battlemaps', 'import-map', 'paste-map']]
   ];
   const controls = new Map();
   for (const [id, label, icon, items] of groups) {

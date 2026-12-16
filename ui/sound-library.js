@@ -17,7 +17,7 @@
   const categories = ['Магия', 'Бой', 'Атмосфера'];
   const assignment = Object.fromEntries(pads.map(([id], index) => [id,
     [0, 1, 2, 8, 9].includes(index) ? 'Магия' : index < 10 ? 'Бой' : 'Атмосфера']));
-  const preferenceDefaults = { enabled: true, volume: .48, clicks: true, dice: true, effects: true, movement: true,
+  const preferenceDefaults = { enabled: true, volume: .48, clicks: true, book: true, dice: true, effects: true, movement: true,
     categories, assignment };
   function padShortcut(input, fromPage = false) {
     const digit = /^Numpad([0-9])$/.exec(input.code);

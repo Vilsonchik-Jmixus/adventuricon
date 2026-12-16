@@ -23,6 +23,9 @@
   <link rel="stylesheet" href="interface-10.css">
   <link rel="stylesheet" href="rubikon.css">
   <link rel="stylesheet" href="combat-tracker.css">
+  <link rel="stylesheet" href="adventure-book.css">
+  <link rel="stylesheet" href="battlemaps.css">
+  <link rel="stylesheet" href="map-audio.css">
 </head>
 <body>
   <header class="appbar">
@@ -38,6 +41,7 @@
     </div>
     <div class="campaign-tools">
       <button id="open-campaign-search" type="button" class="icon-button" data-pixel-icon="search" aria-label="Быстрый поиск и команды">Поиск</button>
+      <button id="adventure-book" type="button" class="icon-button" data-pixel-icon="book" aria-label="Книга приключения" title="Книга приключения" aria-haspopup="dialog"><span class="journal-label">Книга</span></button>
       <button id="open-journal" type="button" class="icon-button" data-pixel-icon="scroll" aria-label="Журнал сессий" title="Журнал сессий"><span class="journal-label">Журнал</span></button>
     </div>
     <button id="screen-tip" class="quiet" type="button" hidden>
@@ -263,7 +267,7 @@
     <button id="fog-reset" type="button" class="icon-button" title="Скрыть исследованные области" aria-label="Сбросить туман войны" data-pixel-icon="fog"><span class="control-label">Туман</span></button>
     <button id="undo-map" type="button" class="icon-button" title="Отменить действие на карте" aria-label="Отменить действие на карте" data-pixel-icon="undo"></button>
     <button id="open-player-preview" type="button" class="icon-button" title="Предпросмотр экрана игроков" aria-label="Предпросмотр экрана игроков" data-pixel-icon="eye"></button>
-  </div><div class="map-toolbar"><button id="import-map" class="small-button" title="Загрузить изображение на выбранную карту" data-pixel-icon="upload">Файл</button><button id="paste-map" class="quiet" title="Вставить изображение из буфера" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button><div class="zoom-controls"><button id="rotate-map-left" title="Повернуть карту влево на 90°" aria-label="Повернуть карту влево на 90°" data-pixel-icon="rotate-left"></button><button id="rotate-map-right" title="Повернуть карту вправо на 90°" aria-label="Повернуть карту вправо на 90°" data-pixel-icon="rotate-right"></button><button id="fit-map" title="Показать карту целиком" aria-label="Показать карту целиком" data-pixel-icon="fit"></button><button id="zoom-out" title="Уменьшить" data-pixel-icon="zoom-out" aria-label="Уменьшить"></button><span id="zoom-label">100%</span><button id="zoom-in" title="Увеличить" data-pixel-icon="zoom-in" aria-label="Увеличить"></button></div></div>
+  </div><div class="map-toolbar"><button id="open-battlemaps" type="button" class="small-button" title="Создать карту из заготовки" data-pixel-icon="map">Готовые карты</button><button id="import-map" class="small-button" title="Загрузить изображение на выбранную карту" data-pixel-icon="upload">Файл</button><button id="paste-map" class="quiet" title="Вставить изображение из буфера" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button><div class="zoom-controls"><button id="rotate-map-left" title="Повернуть карту влево на 90°" aria-label="Повернуть карту влево на 90°" data-pixel-icon="rotate-left"></button><button id="rotate-map-right" title="Повернуть карту вправо на 90°" aria-label="Повернуть карту вправо на 90°" data-pixel-icon="rotate-right"></button><button id="fit-map" title="Показать карту целиком" aria-label="Показать карту целиком" data-pixel-icon="fit"></button><button id="zoom-out" title="Уменьшить" data-pixel-icon="zoom-out" aria-label="Уменьшить"></button><span id="zoom-label">100%</span><button id="zoom-in" title="Увеличить" data-pixel-icon="zoom-in" aria-label="Увеличить"></button></div></div>
         <div id="map-player-status" aria-live="polite" hidden></div>
         <div id="map-turn-order" aria-label="Очередь боя" hidden></div>
         <div id="terrain-toolbar" hidden aria-label="Редактор карты">
@@ -273,6 +277,7 @@
             <button type="button" data-terrain-tool="door" aria-pressed="false" data-pixel-icon="door">Дверь</button>
             <button type="button" data-terrain-tool="window" aria-pressed="false" data-pixel-icon="window">Окно</button>
             <button type="button" data-terrain-tool="light" aria-pressed="false" data-pixel-icon="lantern">Свет</button>
+            <button type="button" data-terrain-tool="sound" aria-pressed="false" data-pixel-icon="music">Звук</button>
             <button type="button" data-terrain-tool="pen" aria-pressed="false" data-pixel-icon="pen">Карандаш</button>
             <button type="button" data-terrain-tool="eraser" aria-pressed="false" data-pixel-icon="erase">Ластик</button>
           </div>
@@ -285,6 +290,7 @@
           <select id="map-eraser-kind" aria-label="Что стирать на карте" hidden>
             <option value="all">Всё</option><option value="stroke">Штрихи</option><option value="wall">Стены</option>
             <option value="door">Двери</option><option value="window">Окна</option><option value="light">Свет</option>
+            <option value="sound">Звуки</option>
           </select>
           <span id="terrain-hint"></span>
           <button type="button" id="create-map-item" data-pixel-icon="bag">Предмет</button>
@@ -293,6 +299,7 @@
           <button type="button" id="pin-map-note" data-pixel-icon="pin">Метка заметки</button>
           <button type="button" id="edit-map-item" hidden data-pixel-icon="pen">Изменить предмет</button>
           <button type="button" id="edit-map-light" hidden data-pixel-icon="lantern">Настроить свет</button>
+          <button type="button" id="edit-map-sound" hidden data-pixel-icon="music">Настроить звук</button>
           <button type="button" id="terrain-door" hidden data-pixel-icon="door"></button>
           <button type="button" id="terrain-remove" hidden data-pixel-icon="trash">Удалить</button>
           <button type="button" id="close-terrain" class="small-button" data-pixel-icon="check">Готово</button>
@@ -612,6 +619,42 @@
       <p><b>Сохранения.</b> Кампания и медиа находятся в папке данных приложения и сохраняются при обновлении. Пароли вводятся на открытых сайтах.</p>
     </div>
   </dialog>
+  <dialog id="map-sound-dialog" aria-labelledby="map-sound-title">
+    <form id="map-sound-form">
+      <div class="dialog-heading">
+        <h2 id="map-sound-title" data-pixel-icon="music">Источник звука</h2>
+        <button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button>
+      </div>
+      <label>Звук на карте<input id="map-sound-name" maxlength="80" placeholder="Название"></label>
+      <label>Библиотека и загруженные MP3<select id="map-sound-source"></select></label>
+      <div class="map-sound-import">
+        <button type="button" id="map-sound-file" data-pixel-icon="folder">MP3</button>
+        <input id="map-sound-url" type="text" aria-label="Ссылка на YouTube" placeholder="Ссылка YouTube">
+        <button type="button" id="map-sound-link" data-pixel-icon="link">Загрузить</button>
+      </div>
+      <p class="dialog-hint" id="map-sound-progress" role="status"></p>
+      <div class="form-row">
+        <label>Радиус, пикс.<input type="number" id="map-sound-radius" min="8" max="8192" step="any" required></label>
+        <label><span>Громкость <output id="map-sound-percent" for="map-sound-volume"></output></span>
+          <input type="range" id="map-sound-volume" min="0" max="100" step="1">
+        </label>
+      </div>
+      <div class="form-row">
+        <label>Запуск<select id="map-sound-trigger">
+          <option value="manual">По нажатию</option>
+          <option value="auto">При входе в зону</option>
+        </select></label>
+        <label class="checkbox-label"><input type="checkbox" id="map-sound-loop">Повторять</label>
+      </div>
+      <p class="dialog-hint">Чем ближе видимый жетон игрока или союзника с ХП выше нуля, тем громче звук. Стены, окна и закрытые двери его блокируют. Без таких жетонов доступен ручной запуск.</p>
+      <p class="dialog-hint" id="map-sound-placement"></p>
+      <div class="scene-confirm">
+        <button type="button" id="map-sound-listen" data-pixel-icon="play">Послушать</button>
+        <button type="button" class="quiet" data-close-dialog>Отмена</button>
+        <button type="submit" id="map-sound-submit" class="primary-button" data-pixel-icon="check">Применить</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="map-light-dialog" aria-labelledby="map-light-title">
     <form id="map-light-form">
       <div class="dialog-heading">
@@ -825,6 +868,7 @@
           <label class="checkbox-label"><input type="checkbox" data-sound-option="enabled" checked> Включить 8-битные звуки</label>
           <label>Громкость эффектов <input type="range" data-sound-option="volume" min="0" max="100" value="48"></label>
           <label class="checkbox-label"><input type="checkbox" data-sound-option="clicks" checked> Клики интерфейса</label>
+          <label class="checkbox-label"><input type="checkbox" data-sound-option="book" checked> Звуки книги приключения</label>
           <label class="checkbox-label"><input type="checkbox" data-sound-option="dice" checked> Броски кубиков</label>
           <label class="checkbox-label"><input type="checkbox" data-sound-option="effects" checked> Состояния на токенах</label>
           <label class="checkbox-label"><input type="checkbox" data-sound-option="movement" checked> Движение токенов с Ctrl</label>
@@ -1191,6 +1235,8 @@
   <script src="themes.js"></script>
   <script src="map-geometry.js"></script>
   <script src="map-artwork.js"></script>
+  <script src="map-sound-library.js"></script>
+  <script src="map-audio.js"></script>
   <script src="map-terrain.js"></script>
   <script src="locations.js"></script>
   <script src="release-history.js"></script>
@@ -1219,6 +1265,8 @@
   <script src="tutorial-workspace.js"></script>
   <script src="tutorial-settings.js"></script>
   <script src="tutorial.js"></script>
+  <script src="battlemaps.js"></script>
+  <script src="adventure-book.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

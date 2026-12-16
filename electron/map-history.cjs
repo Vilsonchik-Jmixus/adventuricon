@@ -3,7 +3,7 @@ const fields = {
   'token:settings': 'tokens', 'library:deploy': 'tokens',
   'template:add': 'templates', 'template:edit': 'templates', 'template:remove': 'templates',
   'terrain:add': 'terrain', 'terrain:edit-item': 'terrain', 'terrain:edit-light': 'terrain', 'terrain:edit-portal': 'terrain',
-  'terrain:door': 'terrain', 'terrain:remove': 'terrain',
+  'terrain:door': 'terrain', 'terrain:remove': 'terrain', 'terrain:edit-sound': 'terrain',
   'map:pin': 'notePins', 'map:unpin': 'notePins', 'fog:enabled': 'fog', 'fog:reset': 'fog',
   'zone:save': 'zones', 'zone:remove': 'zones',
 };

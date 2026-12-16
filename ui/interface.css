@@ -260,12 +260,12 @@ body.detached .release-actions { display: none; }
 .release-changes li::marker { color: var(--mint); }
 
 @media (max-width: 1120px) {
-  .appbar #display-label, #open-journal .journal-label,
+  .appbar #display-label, #open-journal .journal-label, #adventure-book .journal-label,
   #screen-settings .settings-label,
   #updates:not(:is([data-phase="available"], [data-phase="downloading"], [data-phase="downloaded"])) #update-action-label {
     display: none;
   }
-  #open-journal::before, #screen-settings::before,
+  #open-journal::before, #adventure-book::before, #screen-settings::before,
   #updates:not(:is([data-phase="available"], [data-phase="downloading"], [data-phase="downloaded"]))::before {
     margin-inline-end: 0;
   }

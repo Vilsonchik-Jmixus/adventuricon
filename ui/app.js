@@ -483,6 +483,7 @@ function syncPlayerMapStatus() {
   indicator.dataset.live = String(live && !playerBlackout);
 }
 const tokenPositions = new WeakMap(), tokenMarkup = new WeakMap();
+const playerDragTargets = new Map();
 const nameDisplayModes = ['always', 'hover', 'off'];
 const tokenNameHex = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : '';
 function tokenNameAppearance(color, size) {
@@ -552,7 +553,12 @@ function renderMapTokens(zoom) {
   });
   const tokenLayer = $('map-tokens');
   renderCards(tokenLayer, tokens, 'token');
-  for (const node of tokenLayer.children) node.classList.toggle('next-turn', node.dataset.token === state.nextTurn && node.dataset.token !== state.turn);
+  if (isPlayerMap) playerDragTargets.clear();
+  for (const node of tokenLayer.children) {
+    const id = node.dataset.token;
+    node.classList.toggle('next-turn', id === state.nextTurn && id !== state.turn);
+    if (isPlayerMap) playerDragTargets.set(id, node);
+  }
   for (const [index, { col, row }] of tokens.entries()) {
     const node = tokenLayer.children[index];
     const previous = tokenPositions.get(node);
@@ -562,7 +568,7 @@ function renderMapTokens(zoom) {
   if (focusedToken) [...$('map-tokens').children].find(token => token.dataset.token === focusedToken)?.focus({ preventScroll: true });
   positionTokenTools();
   if (isPlayerMap) {
-    const visibleIds = new Set([...$('map-tokens').children].map(button => button.dataset.token));
+    const visibleIds = new Set(playerDragTargets.keys());
     renderPlayerTurnOrder(visibleIds);
     queuePlayerLabels();
     const unique = new Map(state.mapCombatants.filter(c => visibleIds.has(c.id)).flatMap(c => c.effects.map(effect => [effect.badge, effect.name])));
@@ -1140,6 +1146,8 @@ function quickSearchActions() {
     ['Следующий ход', 'бой очередь раунд', () => runShortcut('next-turn'), true],
     ['Экран игроков', 'показать карту второй монитор', () => document.querySelector('[data-detach="map"]').click(), true],
     ['Бросить кубики', 'кости d20', () => runShortcut('dice'), true],
+    ['Книга приключения', 'главы развороты страницы сюжет', () => $('adventure-book').click()],
+    ['Готовые карты', 'заготовки батлмапы', () => $('open-battlemaps').click()],
     ['Настроить сетку', 'клетки масштаб', () => $('map-settings').click()],
     ['Открыть заметки', 'сюжет доска', () => showWorkspaceNotes()],
     ['Открыть заготовки', 'библиотека персонажи мобы', () => $('open-library').click()],
@@ -1996,7 +2004,7 @@ const mapScene = createMapTerrain({
   },
   dispatch, redraw: renderMap,
   expand: () => expandPanel('map'), isExpanded: () => expanded === 'map', readOnly: isPlayerMap,
-  editItem: openMapItemEditor, editPortal: portal => portalTools?.edit(portal), assetURL,
+  editItem: openMapItemEditor, editPortal: portal => portalTools?.edit(portal), assetURL, toast,
   openDialog, closeDialog, context: currentContext,
 });
 const portalTools = isPlayerMap || detachedPanel ? null : createPortalTools({
@@ -2402,14 +2410,8 @@ function queuePlayerLabels() {
 function paintPlayerMap() {
   if (!state) return;
   queuePlayerLabels();
-  const zoom = mapDrawingZoom();
   if (!boardProjection) layoutMap();
   if (mapMode() === 'follow' && mapCamera) centerMapCamera(mapCamera);
-  if (!previewTokens) return;
-  for (const token of $('map-tokens').children) {
-    const position = previewTokens.get(token.dataset.token);
-    if (position) positionToken(token, state.map, position.col, position.row, zoom);
-  }
 }
 function resizePreview() {
   if (!isPreview) return;
@@ -2441,6 +2443,9 @@ function layoutMap() {
   world.style.transform = `matrix(${boardProjection.matrix.join(',')})`;
   const [a, b, c, d] = boardProjection.matrix;
   const scaleX = Math.hypot(a, c), scaleY = Math.hypot(b, d);
+  if (!isPlayerMap) {
+    $('map-sounds').style.setProperty('--sound-scale', `${1 / scaleX}, ${1 / scaleY}`);
+  }
   if (isPlayerMap) {
     const mapWidth = boardLayout.width * Math.abs(a) + boardLayout.height * Math.abs(c);
     world.style.setProperty('--name-space', Math.max(1, Math.min(viewport.clientWidth, mapWidth) - 8) + 'px');
@@ -2547,6 +2552,7 @@ viewport.addEventListener('pointerdown', e => {
     return;
   }
   if (mapScene.pointerDown(e, currentContext())) return;
+  if (e.target.closest('[data-map-sound]')) return;
   if (e.shiftKey && !detachedPanel) {
     const point = mapPointAt(e.clientX, e.clientY);
     if (point.x < 0 || point.y < 0 || point.x >= boardLayout.width || point.y >= boardLayout.height) return;
@@ -2665,6 +2671,7 @@ viewport.addEventListener('dragover', e => {
 viewport.addEventListener('drop', async e => {
   e.preventDefault();
   if (isPlayerMap) return;
+  if (mapScene.dropSound(e)) return;
   if (e.dataTransfer.types.includes(tokenDragType)) {
     let dragged;
     try { dragged = JSON.parse(e.dataTransfer.getData(tokenDragType)); } catch { return; }
@@ -2828,7 +2835,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'F11') { e.preventDefault(); result(api.fullscreen()); }
   if (!isPlayerMap && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && !document.querySelector('dialog[open]')) {
-    if (e.target.closest('.combat')) return;
+    if (e.target.closest('.combat') || mapScene.pastingSound()) return;
     e.preventDefault();
     if (charactersTab === 'notes' && document.activeElement?.closest('#story')) return storyBoard.pasteNewNote();
     if (charactersTab === 'gallery' && (!expanded || expanded === 'characters') && !document.activeElement?.closest('[data-panel="map"]')) {
@@ -3207,6 +3214,9 @@ api.onStatus(status => {
   else if (status.scope === 'shortcuts') updateShortcuts(status.bindings);
   else if (status.scope === 'sound-preferences') soundTools?.apply(status.preferences);
   else if (status.scope === 'soundpad-import') soundTools?.importStatus(status);
+  else if (status.scope === 'map-sound-import' && $('map-sound-dialog').open) {
+    $('map-sound-progress').textContent = status.text;
+  }
   else if (status.scope === 'retro-sound') soundTools?.status(status);
   else if (status.scope === 'sound-pad-state') soundTools?.setActive(status.ids, status.playing);
   else if (status.scope === 'music-position') { musicPosition = status; renderMusicPosition(); }
@@ -3246,10 +3256,25 @@ api.onStatus(status => {
     $('player-blackout').hidden = !playerBlackout;
     if (Object.hasOwn(status, 'token') || Object.hasOwn(status, 'tokens')) {
       const tokens = status.tokens ?? (status.token ? [status.token] : []);
+      const previous = previewTokens;
       previewTokens = tokens.length ? new Map(tokens.map(token => [token.id, token])) : null;
       if (boardLayout) {
-        if (state.fog.enabled) mapScene.previewFog(state, boardLayout, previewTokens);
-        renderMapTokens(boardLayout.zoom);
+        if (state.fog.enabled) {
+          // Moving into shadow can add or remove visible tokens and turns.
+          mapScene.previewFog(state, boardLayout, previewTokens);
+          renderMapTokens(boardLayout.zoom);
+        } else {
+          // A drag without fog only changes coordinates. Restore cancelled previews too.
+          if (previous) for (const id of previous.keys()) {
+            if (previewTokens?.has(id)) continue;
+            const node = playerDragTargets.get(id), saved = state.tokens.find(t => t.combatantId === id);
+            if (node && saved) positionToken(node, state.map, saved.col, saved.row, boardLayout.zoom);
+          }
+          for (const { id, col, row } of tokens) {
+            const node = playerDragTargets.get(id);
+            if (node) positionToken(node, state.map, col, row, boardLayout.zoom);
+          }
+        }
         paintPlayerMap();
       }
     } else paintPlayerMap();
@@ -3339,6 +3364,7 @@ function readWindowState(value) {
   state = value.state;
   if ($('player-dialog').open) $('player-rotation').value = state.map.playerRotation ?? '';
   campaignId = value.campaignId;
+  if (!detachedPanel) mapScene.syncSound(state, campaignId);
   campaignChoices = value.campaigns;
   canUndoMap = value.canUndoMap;
   playerBlackout = value.playerBlackout;
@@ -3466,6 +3492,8 @@ api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(v
   if (!isPlayerMap) renderCampaignSites();
   queueMapCamera();
   if (!detachedPanel) {
+    initAdventureBook();
+    initBattlemaps();
     const needsProfile = initial.systemSetup && !state.systemChosen;
     const showWelcome = ambience.start({ openDialog, closeDialog, showAtStart: initial.welcomeAtStart && !needsProfile, showTip: toast });
     if (needsProfile) systemEditor.open(() => { if (initial.welcomeAtStart) showWelcome(); });

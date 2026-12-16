@@ -70,7 +70,7 @@ function prepareBundle(state, kind, requested) {
 }
 function bundleMedia(bundle) {
   return new Set([
-    ...bundle.boards.flatMap(item => [item.map.image, ...item.terrain.map(entry => entry.image)]),
+    ...bundle.boards.flatMap(item => [item.map.image, ...item.terrain.map(entry => entry.kind === 'sound' ? entry.asset : entry.image)]),
     ...bundle.battles.flatMap(item => item.combatants.map(actor => actor.image)),
     ...bundle.gallery.map(item => item.image),
     ...bundle.library.map(item => item.image),
@@ -94,7 +94,8 @@ function mergeBundle(state, bundle, assets) {
       map: { ...board.map, image: media(board.map.image) },
       tokens: (board.tokens ?? []).filter(token => actorIds.has(token.combatantId)).map(token => ({ ...token, combatantId: actorIds.get(token.combatantId) })),
       terrain: board.terrain.filter(item => item.kind !== 'portal' || mapIds.has(item.targetMapId)).map(item => ({ ...item, id: terrain.get(item.id),
-        ...(item.kind === 'item' ? { image: media(item.image) } : item.kind === 'portal' ? { targetMapId: mapIds.get(item.targetMapId) } : {}) })),
+        ...(item.kind === 'sound' ? { asset: media(item.asset) }
+          : item.kind === 'item' ? { image: media(item.image) } : item.kind === 'portal' ? { targetMapId: mapIds.get(item.targetMapId) } : {}) })),
       zones: (board.zones ?? []).map(zone => ({ ...zone, id: randomUUID(), fired: false, doorId: terrain.get(zone.doorId) ?? null })),
       drawings: (board.drawings ?? []).map(item => ({ ...item, id: randomUUID() })),
       templates: (board.templates ?? []).map(item => ({ ...item, id: randomUUID() })),

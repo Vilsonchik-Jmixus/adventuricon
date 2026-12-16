@@ -34,6 +34,10 @@ function recordJSON(record, encode = (_, value) => cachedJSON(value)) {
 }
 function encodeCampaign(state) {
   return recordJSON(state, (key, value) => {
+    if (key === 'adventureBook' && value) return cachedJSON(value, book => recordJSON(book, (field, data) =>
+      field === 'pages' && Array.isArray(data)
+        ? cachedJSON(data, pages => '[' + pages.map(page => cachedJSON(page)).join(',') + ']')
+        : cachedJSON(data)));
     if (key === 'battles' || key === 'boards') {
       return cachedJSON(value, entries => '[' + entries.map(entry => cachedJSON(entry, recordJSON)).join(',') + ']');
     }
