@@ -485,7 +485,7 @@ function secureWindow(options = {}, showInactive = false, keepHidden = false) {
     webPreferences: { ...webPreferences, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (mac) w.webContents.on('before-input-event', (_, input) => {
-    w.webContents.setIgnoreMenuShortcuts(!!matchShortcut(input, shortcuts) || !!input.meta && !input.shift && input.code === 'KeyZ');
+    w.webContents.setIgnoreMenuShortcuts(!!matchShortcut(input, shortcuts) || !!input.meta && input.code === 'KeyZ');
   });
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('dm://app/')) e.preventDefault(); });
   if (process.platform === 'win32') w.on('show', () => applyWindowTheme(w));

@@ -13,6 +13,9 @@ let app;
 async function main() {
   app = await launch();
   const page = await app.firstWindow();
+  // The test profile starts hidden. A mapped window gives the Linux compositor a frame for screenshots.
+  const master = await app.browserWindow(page);
+  await master.evaluate(window => window.showInactive());
   page.setDefaultTimeout(11000);
   const locate = selector => page.locator(selector);
   const click = selector => locate(selector).click();
@@ -74,10 +77,18 @@ async function main() {
   await click('#undo-map');
   assert.equal((await windowState()).state.tokens[0].col, 3);
   await click('#redo-map');
+  await expect(locate('#redo-map')).toBeDisabled();
+  await expect(locate('#map-viewport')).toBeFocused();
   assert.equal((await windowState()).state.tokens[0].col, 6);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await windowState()).state.tokens[0].col).toBe(3);
-  await page.keyboard.press('Control+Shift+z');
+  await expect(locate('#redo-map')).toBeEnabled();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await windowState()).state.tokens[0].col).toBe(6);
+  await click('#undo-map');
+  await expect(locate('#map-viewport')).toBeFocused();
+  await expect(locate('#redo-map')).toBeEnabled();
+  await page.keyboard.press('Control+y');
   await expect.poll(async () => (await windowState()).state.tokens[0].col).toBe(6);
   await click('#undo-map');
   await send('token:move', { id: player.id, col: 4, row: 4 });

@@ -2523,8 +2523,14 @@ $('map-note-form').onsubmit = event => {
   closeDialog($('map-note-dialog'));
   beginNotePlacement(note, $('map-note-caption').value.trim());
 };
-$('undo-map').onclick = () => result(api.undoMap(currentContext()));
-$('redo-map').onclick = () => result(api.redoMap(currentContext()));
+function applyMapHistory(redo) {
+  if (redo ? !canRedoMap : !canUndoMap) return;
+  // The last undo/redo disables its own button. Keep shortcuts on the map when it loses focus.
+  viewport.focus({ preventScroll: true });
+  return result(redo ? api.redoMap(currentContext()) : api.undoMap(currentContext()));
+}
+$('undo-map').onclick = () => applyMapHistory(false);
+$('redo-map').onclick = () => applyMapHistory(true);
 $('open-player-preview').onclick = () => result(api.detach('preview'));
 async function placeAt(event, entry) {
   const cell = placementCell(event);
@@ -2960,8 +2966,7 @@ document.addEventListener('keydown', e => {
       !e.target.closest('input, textarea, [contenteditable=true]') && !e.altKey &&
       (e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY' && !e.shiftKey)) {
     e.preventDefault();
-    const redo = e.shiftKey || e.code === 'KeyY';
-    if (redo ? canRedoMap : canUndoMap) result(redo ? api.redoMap(currentContext()) : api.undoMap(currentContext()));
+    applyMapHistory(e.shiftKey || e.code === 'KeyY');
     return;
   }
   if (onMap && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {

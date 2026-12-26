@@ -14,6 +14,9 @@ let app;
 async function main() {
   app = await _electron.launch({ executablePath: exe || require('electron'), args: exe ? [] : [root], env });
   const page = await app.firstWindow();
+  // The test profile starts hidden. A mapped window gives the Linux compositor a frame for screenshots.
+  const master = await app.browserWindow(page);
+  await master.evaluate(window => window.showInactive());
   page.setDefaultTimeout(11000);
   const locate = selector => page.locator(selector);
   const click = selector => locate(selector).click();
