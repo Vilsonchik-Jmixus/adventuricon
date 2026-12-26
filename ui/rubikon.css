@@ -97,6 +97,15 @@
   transform-origin: center top;
   transform: translateX(-50%) var(--caption-shift, translateY(-100%));
 }
+body:not(.player-map) #map-tokens .token:not(.dragging) :is(.token-overhead, .token-caption) {
+  top: 50%;
+  bottom: auto;
+  transform-origin: center top;
+  transform: translateX(-50%) var(--caption-shift, translateY(calc(-100% - var(--token-span) / 2 - 3px)));
+}
+body:not(.player-map) #map-tokens .token:not(.dragging) .token-caption {
+  transform: translateX(-50%) var(--caption-shift, translateY(calc(var(--token-span) / 2 + 3px)));
+}
 .player-map .token-name-badge, #player-token-sample .token-name-badge {
   font-size: max(var(--player-name-min), var(--name-size, var(--token-name-size, 0px)));
   font-weight: 700;

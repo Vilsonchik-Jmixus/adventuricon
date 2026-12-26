@@ -12,6 +12,7 @@
 :is(#map-quick-tools, .map-workbench-menu) button[aria-pressed="true"] { color: var(--text); background: var(--wood-light); border-color: var(--mint); }
 #map-quick-tools[hidden], .map-workbench-menu[hidden] { display: none; }
 .map-measure-group { display: flex; flex-wrap: wrap; gap: 3px; }
+#map-viewport.without-gm-marks :is(#map-note-pins, #map-sounds, #map-portals) { display: none; }
 #map-workbench { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 #map-workbench > div { position: relative; }
 #map-workbench [data-map-group] { min-height: 26px; padding: 3px 7px; white-space: nowrap; }

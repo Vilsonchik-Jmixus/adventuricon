@@ -4,8 +4,11 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
   const roundDialog = get('round-events-dialog'), eventForm = get('round-event-form'), eventButton = get('open-round-events');
   const saveEvent = get('save-round-event'), chooseCells = get('pick-round-cells');
   const journalDialog = get('journal-dialog'), journalForm = get('journal-form'), sessionSelect = get('journal-session');
-  const kinds = { action: 'Команда', sound: 'Звук', scene: 'Сцена', map: 'Карта', battle: 'Бой', actor: 'Участник',
+  const kinds = { page: 'Книга', gallery: 'Галерея', action: 'Команда', sound: 'Звук', scene: 'Сцена', map: 'Карта', battle: 'Бой', actor: 'Участник',
     template: 'Заготовка', track: 'Трек', note: 'Заметка', session: 'Сессия', entry: 'Журнал' };
+  const filter = get('campaign-kind');
+  for (const [kind, title] of Object.entries(kinds)) filter.add(new Option(title, kind));
+  filter.onchange = () => { renderSearch(); query.focus(); };
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
   let searchRequest = 0, searchTimer, selectedResult = 0;
   let eventId = null, eventContext, lastEventBattle, lastEvents, pendingEvents = new Set(), doorRequest = 0;
@@ -32,9 +35,10 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
     const status = get('campaign-search-status');
     const normalize = value => value.toLocaleLowerCase('ru').replaceAll('ё', 'е');
     const words = normalize(phrase).split(/\s+/).filter(Boolean);
-    const local = quickActions().filter(entry => words.length
+    const kind = filter.value;
+    const local = quickActions().filter(entry => kind === 'all' || entry.kind === kind).filter(entry => words.length
       ? words.every(word => normalize(`${entry.title} ${entry.detail ?? ''} ${entry.keywords ?? ''}`).includes(word))
-      : entry.suggested);
+      : kind !== 'all' || entry.suggested);
     function show(matches, retainSelection = false) {
       selectedResult = retainSelection ? Math.min(selectedResult, Math.max(0, matches.length - 1)) : 0;
       results.replaceChildren(...matches.map(entry => {
@@ -43,7 +47,7 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
           closeDialog(searchDialog);
           if (entry.run) entry.run();
           else if (entry.kind === 'session' || entry.kind === 'entry') openJournal(entry.parentId ?? entry.id, entry.kind === 'entry' ? entry.id : null);
-          else navigate(entry);
+          else navigate({ ...entry, query: phrase });
         });
         row.className = 'campaign-result';
         row.append(label(kinds[entry.kind], 'result-kind'), label(entry.title, 'result-title'));
@@ -54,10 +58,13 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
     }
     show(local);
     status.textContent = phrase ? 'Поиск в кампании…' : 'Быстрые команды';
-    if (!phrase) return;
+    if ((!phrase && kind === 'all') || kind === 'action' || kind === 'sound') {
+      if (kind !== 'all') status.textContent = local.length ? '' : 'Совпадений нет.';
+      return;
+    }
     searchTimer = setTimeout(async () => {
       let response;
-      try { response = await search({ query: phrase, expectedCampaignId: context.expectedCampaignId }); }
+      try { response = await search({ query: phrase, filter: kind, expectedCampaignId: context.expectedCampaignId }); }
       catch { response = { error: 'Не удалось выполнить поиск по кампании.' }; }
       if (revision !== searchRequest || !searchDialog.open || context.expectedCampaignId !== getContext().expectedCampaignId) return;
       const matches = [...local, ...(response?.matches ?? [])];
@@ -71,6 +78,7 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
   }
   get('open-campaign-search').onclick = () => {
     query.value = '';
+    filter.value = 'all';
     openDialog(searchDialog.id);
     renderSearch();
     query.focus();
@@ -167,8 +175,9 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
       const row = document.createElement('div');
       row.className = 'round-event';
       const title = button(entry.title, null, () => { editEvent(entry); eventForm.elements.title.focus(); });
-      const remove = button('', 'trash', () => {
-        if (confirm('Удалить событие?')) dispatch('combat:event-remove', { id: entry.id }, getContext());
+      const remove = button('', 'trash', async () => {
+        const context = getContext();
+        if (await askConfirmation('Удалить событие «' + entry.title + '» из расписания раундов?')) dispatch('combat:event-remove', { id: entry.id }, context);
       });
       remove.setAttribute('aria-label', 'Удалить событие ' + entry.title);
       row.append(label('Раунд ' + entry.round, 'result-kind'), title, remove);
@@ -244,7 +253,7 @@ function createCampaignTools({ getState, getContext, dispatch, search, quickActi
       if (entry.kind !== 'event') {
         const edit = button('', 'pen', () => { editJournal(entry); journalForm.elements.body.focus(); });
         const remove = button('', 'trash', async () => {
-          if (confirm('Удалить запись из журнала?') &&
+          if (await askConfirmation('Удалить запись из журнала сессии?') &&
               (await dispatch('journal:remove', { sessionId, id: entry.id }))?.ok && editingEntry === entry.id) editJournal();
         });
         edit.setAttribute('aria-label', 'Редактировать запись');

@@ -28,9 +28,9 @@ function createSoundTools({ retro, api, result, openDialog, toast }) {
     if ((await result(api.soundPreferences({ categories: [...preferences.categories, name] })))?.ok) input.value = '';
   };
   removeChoice.onchange = () => { removeCategory.disabled = !removeChoice.value; };
-  removeCategory.onclick = () => {
+  removeCategory.onclick = async () => {
     const name = removeChoice.value;
-    if (name && confirm(`Удалить категорию «${name}»? Звуки останутся в общем списке.`)) {
+    if (name && await askConfirmation(`Удалить категорию «${name}»? Звуки останутся в общем списке.`)) {
       result(api.soundPreferences({ categories: preferences.categories.filter(value => value !== name) }));
     }
   };
@@ -325,7 +325,7 @@ function createSoundpadEditor({ api, result, openDialog, getPreferences }) {
     await edit({ type: 'rename', name: profileForm.elements.name.value });
   };
   get('delete-soundpad').onclick = async () => {
-    if (confirm(`Удалить «${profileForm.elements.name.value}»?`) && (await edit({ type: 'remove' }))?.ok) {
+    if (await askConfirmation(`Удалить «${profileForm.elements.name.value}»?`) && (await edit({ type: 'remove' }))?.ok) {
       dialog.querySelector('[data-close-dialog]').click();
     }
   };

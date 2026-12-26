@@ -33,7 +33,7 @@ function readPage(page) {
     runs.push(fragment);
     if (length > 120000 || runs.length > 5000) throw new Error('Страница заполнена. Перенеси часть текста на следующую.');
   }
-  return { id: page.id, title: label(page.title), runs };
+  return { id: page.id, title: label(page.title), runs, ...(page.pinned === true && { pinned: true }) };
 }
 
 function readBook(input) {
@@ -56,8 +56,13 @@ function editBook(book, change) {
   let current = change.id;
   switch (change.action) {
     case 'select': break;
+    case 'pin': {
+      const { pinned, ...page } = pages[at];
+      pages[at] = pinned ? page : { ...page, pinned: true };
+      break;
+    }
     case 'write':
-      pages[at] = readPage(change);
+      pages[at] = readPage({ ...change, pinned: pages[at].pinned });
       break;
     case 'insert':
       if (pages.length >= 500) throw new Error('В книге уже 500 страниц');

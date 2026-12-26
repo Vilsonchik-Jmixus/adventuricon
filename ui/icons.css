@@ -105,6 +105,7 @@ body:not(.player-map) .map-toolbar { flex-wrap: wrap; height: auto; min-height: 
 [data-pixel-icon="stop"] { --icon-column: 0; --icon-row: 2; }
 [data-pixel-icon="repeat"] { --icon-column: 1; --icon-row: 2; }
 [data-pixel-icon="plus"] { --icon-column: 2; --icon-row: 2; }
+#redo-map::before { scale: -1 1; }
 [data-pixel-icon="undo"] { --icon-column: 3; --icon-row: 2; }
 [data-pixel-icon="turn"] { --icon-column: 4; --icon-row: 2; }
 [data-pixel-icon="sort"] { --icon-column: 5; --icon-row: 2; }

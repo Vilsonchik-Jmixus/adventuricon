@@ -107,6 +107,9 @@ async function checkSceneQueue(app, page, dispatch) {
   const player = await opening;
   await expect(player.locator('#player-scene-caption')).toHaveText('У башни');
   await expect(page.locator('#active-show-step')).toHaveText('2 / 2');
+  await page.click('#restart-scene-show');
+  await expect(page.locator('#active-show-step')).toHaveText('0 / 1');
+  await expect(page.locator('#next-show-name')).toHaveText('Дозорный');
   assert.equal((await player.evaluate(() => dm.init())).state.battlePortraits, undefined);
 }
 

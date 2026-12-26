@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { initialState, activeView, reducer } = require('../electron/model.cjs');
 const { createCampaignStore, writeJSON } = require('../electron/campaigns.cjs');
-const { rememberMapAction, rememberTravel, undoMapAction } = require('../electron/map-history.cjs');
+const { rememberMapAction, rememberTravel, undoMapAction, inverseMapAction } = require('../electron/map-history.cjs');
 const { routeDistance } = require('../ui/map-geometry.js');
 const { roll, parse } = require('../ui/dice.js');
 const { defaults, restoreShortcuts } = require('../ui/shortcuts.js');
@@ -44,9 +44,16 @@ test('Map transitions carry selected tokens together and avoid occupied cells on
   act('token:move', { id: guard, col: 5, row: 3 });
   const restored = undoMapAction(state, transition);
   assert.equal(restored.activeMapId, source);
-  assert.deepEqual(restored.boards[0].tokens.find(token => token.combatantId === first), before[0].tokens[0]);
+  assert.deepEqual(restored.boards[0].tokens, before[0].tokens);
   assert.equal(restored.boards[1].tokens.find(token => token.combatantId === guard).col, 5);
   assert.equal(restored.boards[1].tokens.find(token => token.combatantId === first).col, 8);
+  const inverse = inverseMapAction(state, restored, transition);
+  const replay = undoMapAction(restored, inverse);
+  assert.equal(replay.activeMapId, target);
+  for (const board of state.boards) {
+    const reloaded = replay.boards.find(item => item.id === board.id);
+    assert.deepEqual(reloaded.tokens, board.tokens);
+  }
   assert.equal(act('map:remove', { id: target }).terrain.length, 0);
 });
 

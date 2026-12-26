@@ -10,7 +10,7 @@ let state, detached = [], currentFolder = 'Общее', expanded = null;
 let editingCombatant = null, editingContext, gridContext, playerSettingsContext, managedSlot;
 let toastTimer, textSubmit, draggingToken = false, animating = false, musicBusy = false, currentUpdate;
 let mapCamera = null, previewTokens = null, pendingMapFrame = 0;
-let previewFrameInfo, campaignId, campaignChoices, canUndoMap = false, rulerShortcut;
+let previewFrameInfo, campaignId, campaignChoices, canUndoMap = false, canRedoMap = false, rulerShortcut;
 let restoreMapCamera = false, cancelTokenDrag = null;
 let masterAutoFit = false, expandedMapMode = 'fill', boardLayout, boardProjection;
 let playerBlackout = false;
@@ -64,6 +64,31 @@ function openDialog(id) {
   syncRemoteBounds();
 }
 function closeDialog(dialog) { dialog.close(); syncRemoteBounds(); }
+// Native confirm blocks every Electron surface. Keep the question inside
+// the current theme and treat Esc, a backdrop click or campaign switch as cancel.
+function askConfirmation(message, action = 'Удалить', icon = 'trash') {
+  const dialog = $('confirm-dialog');
+  if (dialog.open) return Promise.resolve(false);
+  const campaign = campaignId;
+  $('confirm-title').textContent = action + '?';
+  $('confirm-hint').textContent = message;
+  $('confirm-action').textContent = action;
+  $('confirm-title').dataset.pixelIcon = $('confirm-action').dataset.pixelIcon = icon;
+  return new Promise(resolve => {
+    let accepted = false;
+    $('confirm-form').onsubmit = event => {
+      event.preventDefault();
+      accepted = true;
+      closeDialog(dialog);
+    };
+    dialog.addEventListener('close', () => {
+      $('confirm-form').onsubmit = null;
+      resolve(accepted && campaign === campaignId);
+    }, { once: true });
+    openDialog(dialog.id);
+    dialog.querySelector('[data-close-dialog]').focus();
+  });
+}
 function openReleaseLog() {
   const welcome = $('welcome-dialog');
   if (welcome.open) closeDialog(welcome);
@@ -449,6 +474,7 @@ function renderMap() {
   syncMapTokenControls();
   $('player-settings').hidden = !!detachedPanel;
   $('undo-map').disabled = !canUndoMap;
+  $('redo-map').disabled = !canRedoMap;
   layoutMap();
   mapScene.render(state, boardLayout, previewTokens, campaignId);
   portalTools?.render(zoom, mapScene.isEditing());
@@ -466,12 +492,14 @@ function renderMap() {
   if (isPlayerMap) paintPlayerMap();
 }
 function syncMapTokenControls() {
-  $('token-count').textContent = state.tokens.length;
+  const countNode = $('token-count');
+  if (countNode.textContent !== String(state.tokens.length)) countNode.textContent = state.tokens.length;
   if (!mapTools) return;
   const count = hiddenEnemies().length;
   const reveal = $('reveal-hidden-enemies');
   reveal.hidden = count === 0;
-  if (count) reveal.textContent = `Раскрыть врагов (${count})`;
+  const label = `Раскрыть врагов (${count})`;
+  if (count && reveal.textContent !== label) reveal.textContent = label;
 }
 function syncPlayerMapStatus() {
   if (detachedPanel) return;
@@ -480,7 +508,8 @@ function syncPlayerMapStatus() {
   indicator.hidden = !live && !detached.includes('preview');
   const text = playerBlackout ? 'Экран скрыт' : presentation?.image ? 'Игрокам показана иллюстрация' : live ? 'Карта видна игрокам' : 'Предпросмотр карты';
   if (indicator.textContent !== text) indicator.textContent = text;
-  indicator.dataset.live = String(live && !playerBlackout);
+  const flag = String(live && !playerBlackout);
+  if (indicator.dataset.live !== flag) indicator.dataset.live = flag;
 }
 const tokenPositions = new WeakMap(), tokenMarkup = new WeakMap();
 const playerDragTargets = new Map();
@@ -502,8 +531,32 @@ function tokenNameAppearance(color, size) {
   ].filter(Boolean).join('');
   return { paint, background: light ? 'light' : 'dark', style };
 }
+// For coordinate-only edits on the GM map keep portraits, menus and focus
+// intact. Player visibility may change behind walls, so re-check it normally.
+let lastPaintedTokens;
+function moveMasterTokens(before) {
+  if (isPlayerMap || draggingToken || lastPaintedTokens !== before.tokens ||
+      before.tokens.length !== state.tokens.length || before.mapCombatants !== state.mapCombatants ||
+      before.turn !== state.turn || before.nextTurn !== state.nextTurn) return false;
+  const nodes = $('map-tokens').children;
+  if (nodes.length !== state.tokens.length) return false;
+  const moves = [];
+  for (let i = 0; i < state.tokens.length; i++) {
+    const old = before.tokens[i], token = state.tokens[i];
+    if (token === old) continue;
+    if (token.combatantId !== nodes[i].dataset.token ||
+        Object.keys(token).length !== Object.keys(old).length ||
+        Object.keys(token).some(key => key !== 'col' && key !== 'row' && token[key] !== old[key])) return false;
+    moves.push([nodes[i], token]);
+  }
+  for (const [node, { col, row }] of moves) positionToken(node, state.map, col, row, boardLayout.zoom);
+  lastPaintedTokens = state.tokens;
+  queuePlayerLabels();
+  return true;
+}
 function renderMapTokens(zoom) {
-  if (draggingToken) return;
+  if (draggingToken) { lastPaintedTokens = null; return; }
+  lastPaintedTokens = state.tokens;
   const m = state.map;
   if (selectedTokens.size) {
     const placed = new Set(state.tokens.map(token => token.combatantId));
@@ -567,6 +620,7 @@ function renderMapTokens(zoom) {
   }
   if (focusedToken) [...$('map-tokens').children].find(token => token.dataset.token === focusedToken)?.focus({ preventScroll: true });
   positionTokenTools();
+  if (!isPlayerMap) queuePlayerLabels();
   if (isPlayerMap) {
     const visibleIds = new Set(playerDragTargets.keys());
     renderPlayerTurnOrder(visibleIds);
@@ -603,26 +657,72 @@ function renderPlayerTurnOrder(visibleIds) {
   const content = `<strong data-pixel-icon="turn">Раунд ${state.round}</strong><ol aria-label="Очередь ходов">${chips}${more}</ol>`;
   if (bar.innerHTML !== content) bar.innerHTML = content;
 }
+const mediaText = value => String(value ?? '').toLowerCase().replaceAll('ё', 'е');
+function mediaFilter(input) {
+  const words = mediaText(input.value).trim().split(/\s+/).filter(Boolean);
+  return words.length ? title => {
+    const value = mediaText(title);
+    return words.every(word => value.includes(word));
+  } : null;
+}
+function mediaSearch(name, render) {
+  const input = $(name + '-search'), toggle = $('toggle-' + name + '-search');
+  toggle.onclick = () => {
+    input.hidden = !input.hidden;
+    toggle.setAttribute('aria-expanded', String(!input.hidden));
+    if (!input.hidden) input.focus();
+    else {
+      input.value = '';
+      render();
+      toggle.focus();
+    }
+  };
+  input.oninput = render;
+  input.onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      toggle.click();
+    }
+  };
+}
+mediaSearch('track', renderMusic);
+mediaSearch('gallery', renderGalleryImages);
 let renderedMusic = {};
 function renderMusic() {
   const { folders, tracks, current: trackId } = state.music;
   if (!folders.includes(currentFolder)) currentFolder = folders[0];
-  const folderChanged = renderedMusic.folder !== currentFolder || renderedMusic.folders !== folders;
-  const listChanged = folderChanged || renderedMusic.tracks !== tracks;
+  const query = $('track-search').value.trim();
+  const folderChanged = renderedMusic.folder !== currentFolder || renderedMusic.folders !== folders || !!renderedMusic.query !== !!query;
+  const listChanged = folderChanged || renderedMusic.tracks !== tracks || query !== renderedMusic.query;
   if (folderChanged) {
-    $('folders').innerHTML = state.music.folders.map(f => `<button class="folder ${f === currentFolder ? 'selected' : ''}" data-folder="${escapeHTML(f)}" data-pixel-icon="folder">${escapeHTML(f)}</button>`).join('');
+    $('folders').innerHTML = folders.map(f => `<button class="folder ${!query && f === currentFolder ? 'selected' : ''}" data-folder="${escapeHTML(f)}" data-pixel-icon="folder">${escapeHTML(f)}</button>`).join('');
   }
   if (listChanged) {
-    const folderTracks = tracks.filter(t => t.folder === currentFolder);
-    const options = folders.map(f => `<option${f === currentFolder ? ' selected' : ''}>${escapeHTML(f)}</option>`).join('');
-    $('track-list').innerHTML = folderTracks.length ? folderTracks.map(t => `<div class="track"><button class="track-play" data-play="${t.id}" title="Воспроизвести" data-pixel-icon="play"></button><span class="track-title" title="${escapeHTML(t.title)}">${escapeHTML(t.title)}</span><select data-move-track="${t.id}" aria-label="Папка трека">${options}</select><button class="track-delete" data-delete-track="${t.id}" title="Удалить трек" data-pixel-icon="trash"></button></div>`).join('') : '<div class="empty-state"><strong>В этой папке пока нет треков</strong></div>';
+    const matches = mediaFilter($('track-search'));
+    const selected = tracks.filter(t => matches ? matches(t.title + ' ' + t.folder) : t.folder === currentFolder);
+    const menu = new Map();
+    const options = folder => {
+      if (!menu.has(folder)) menu.set(folder, folders.map(f => `<option${f === folder ? ' selected' : ''}>${escapeHTML(f)}</option>`).join(''));
+      return menu.get(folder);
+    };
+    $('track-list').innerHTML = selected.length ? selected.map(t => {
+      const id = escapeHTML(t.id), title = escapeHTML(t.title);
+      return `<div class="track">
+        <button class="track-play" data-play="${id}" title="Воспроизвести" aria-label="Воспроизвести · ${title}" data-pixel-icon="play"></button>
+        <span class="track-title" title="${title}">${title}</span>
+        <button class="track-rename" data-rename-track="${id}" title="Переименовать" aria-label="Переименовать · ${title}" data-pixel-icon="pen"></button>
+        <select data-move-track="${id}" aria-label="Папка трека">${options(t.folder)}</select>
+        <button class="track-delete" data-delete-track="${id}" title="Удалить трек" aria-label="Удалить · ${title}" data-pixel-icon="trash"></button>
+      </div>`;
+    }).join('') : '<div class="empty-state"><strong>' + (matches ? 'Совпадений нет' : 'В этой папке пока нет треков') + '</strong></div>';
   }
   if (listChanged || renderedMusic.trackId !== trackId) {
     $('track-list').querySelector('.track.current')?.classList.remove('current');
     $('track-list').querySelector(`[data-play="${CSS.escape(trackId ?? '')}"]`)?.closest('.track').classList.add('current');
-    seekingTrack = false;
+    if (renderedMusic.trackId !== trackId) seekingTrack = false;
   }
-  renderedMusic = { folder: currentFolder, folders, tracks, trackId };
+  renderedMusic = { folder: currentFolder, folders, tracks, trackId, query };
   const current = tracks.find(t => t.id === trackId);
   $('current-title').textContent = current?.title || 'Выберите трек';
   $('play-pause').dataset.pixelIcon = state.music.playing ? 'pause' : 'play';
@@ -994,7 +1094,7 @@ $('delete-slot').onclick = async () => {
   const message = kind === 'battle'
     ? 'Удалить бой, его участников и их жетоны со всех карт?'
     : 'Удалить карту, её настройки и расстановку жетонов?';
-  if (confirm(message) && (await dispatch(`${kind}:remove`, { id }))?.ok) closeDialog($('slot-dialog'));
+  if (await askConfirmation(message) && (await dispatch(`${kind}:remove`, { id }))?.ok) closeDialog($('slot-dialog'));
 };
 document.addEventListener('click', async e => {
   const button = e.target.closest('button'); if (!button) return;
@@ -1030,7 +1130,7 @@ document.addEventListener('click', async e => {
   else if (button.dataset.previewPortrait) showImagePreview({ source: 'portrait', id: button.dataset.previewPortrait });
   else if (button.dataset.galleryId !== undefined) {
     selectedImage = button.dataset.galleryId; renderGallery();
-    [...$('gallery-list').children].find(el => el.dataset.galleryId === selectedImage)?.focus();
+    button.focus({ preventScroll: true });
   }
   else if (button.dataset.recent !== undefined) showImagePreview(recentImages[Number(button.dataset.recent)]);
   else if (button.dataset.tokenAdd) {
@@ -1051,14 +1151,33 @@ document.addEventListener('click', async e => {
     if (entry) openCombatantEditor(entry, true);
   }
   else if (button.dataset.libraryRemove) {
-    if (confirm('Удалить заготовку?')) await dispatch('library:remove', { id: button.dataset.libraryRemove });
+    if (await askConfirmation('Заготовка исчезнет из библиотеки. Уже добавленные в бои участники останутся.')) await dispatch('library:remove', { id: button.dataset.libraryRemove });
   }
   else if (button.dataset.edit) openCombatantEditor(state.combatants.find(c => c.id === button.dataset.edit));
   else if (button.dataset.duplicate) await dispatch('combatant:duplicate', { id: button.dataset.duplicate });
-  else if (button.dataset.remove) await dispatch('combatant:remove', { id: button.dataset.remove });
-  else if (button.dataset.folder) { currentFolder = button.dataset.folder; renderMusic(); }
+  else if (button.dataset.remove) {
+    const id = button.dataset.remove, actor = state.combatants.find(item => item.id === id);
+    const context = currentContext();
+    if (actor && await askConfirmation('Участник «' + actor.name + '» исчезнет из боя, а его жетоны со всех карт.')) {
+      await dispatch('combatant:remove', { id }, context);
+    }
+  }
+  else if (button.dataset.folder) {
+    $('track-search').value = '';
+    currentFolder = button.dataset.folder;
+    renderMusic();
+  }
   else if (button.dataset.play) await dispatch('music:play', { id: button.dataset.play });
-  else if (button.dataset.deleteTrack) await dispatch('music:remove', { id: button.dataset.deleteTrack });
+  else if (button.dataset.renameTrack) {
+    const track = state.music.tracks.find(item => item.id === button.dataset.renameTrack);
+    if (track) askText('Переименовать трек', 'Название', '', title => dispatch('music:rename', { id: track.id, title }), 'Сохранить', track.title);
+  }
+  else if (button.dataset.deleteTrack) {
+    const id = button.dataset.deleteTrack, track = state.music.tracks.find(item => item.id === id);
+    if (track && await askConfirmation('Трек «' + track.title + '» исчезнет из плеера, сцен и событий боя.')) {
+      await dispatch('music:remove', { id });
+    }
+  }
 });
 const storyBoard = createStoryBoard({ getStory: () => state?.story, dispatch, openDialog, closeDialog, assetURL, imageDraft: noteDraft,
   pinNote: note => beginNotePlacement(note) });
@@ -1107,17 +1226,28 @@ async function openStoryNote(id) {
   selectCharacters('notes');
   storyBoard.reveal(id);
 }
+const openCheckpoints = createCheckpoints({
+  currentContext, getCampaigns: () => campaignChoices, campaign: api.campaign, openDialog, closeDialog, toast
+});
+const openParty = createPartyTransfer({
+  getState: () => state, currentContext, openDialog, closeDialog, dispatch, preview: api.partyPreview,
+  sceneOpened: entry => sessionTools.sceneOpened(entry), assetURL, toast
+});
 const sessionTools = createSessionTools({
+  openParty, openCheckpoints, checkCampaign: api.campaignCheck, openPage: id => openBookPage?.(id),
   getState: () => state, getCampaigns: () => ({ profiles: campaignChoices, active: campaignId }),
   dispatch, campaign: api.campaign, openDialog, closeDialog, askText, showNote: openStoryNote,
   present: presentImage, imageURL: galleryURL, assetURL, previewMap: api.portalMapPreview,
 });
+let openBookPage;
 const campaignTools = createCampaignTools({
   getState: () => state, getContext: currentContext, dispatch, search: api.campaignSearch,
   quickActions: quickSearchActions,
   eventMapDoors: api.eventMapDoors, pickEventCells: detachedPanel ? null : pickEventCells,
   openDialog, closeDialog, askText,
   async navigate(entry) {
+    if (entry.kind === 'page') return openBookPage?.(entry.id, entry.query);
+    if (entry.kind === 'gallery') return showImagePreview({ source: 'gallery', id: entry.id });
     if (entry.kind === 'track') return dispatch('music:play', { id: entry.id });
     if (entry.kind === 'template') {
       const item = state.library.find(template => template.id === entry.id);
@@ -1146,7 +1276,11 @@ function quickSearchActions() {
     ['Следующий ход', 'бой очередь раунд', () => runShortcut('next-turn'), true],
     ['Экран игроков', 'показать карту второй монитор', () => document.querySelector('[data-detach="map"]').click(), true],
     ['Бросить кубики', 'кости d20', () => runShortcut('dice'), true],
-    ['Книга приключения', 'главы развороты страницы сюжет', () => $('adventure-book').click()],
+    [$('toggle-master-marks')?.textContent || 'Метки мастера', 'чистая карта звуки метки переходы заметки', () => $('toggle-master-marks')?.click()],
+    ['Перед игрой', 'проверка кампании файлы ссылки подготовка', () => $('open-campaign-check').click(), true],
+    ['Точки сохранения', 'сохранить архив копия откатить восстановить кампанию', () => openCheckpoints(), true],
+    ['Перенести отряд', 'герои игроки бой состояния здоровье', () => openParty()],
+    ['Книга приключения', 'главы закладки страницы развороты сюжет', () => openBookPage?.()],
     ['Готовые карты', 'заготовки батлмапы', () => $('open-battlemaps').click()],
     ['Настроить сетку', 'клетки масштаб', () => $('map-settings').click()],
     ['Открыть заметки', 'сюжет доска', () => showWorkspaceNotes()],
@@ -1197,19 +1331,41 @@ function selectGallerySection(section) {
 function selectedGalleryImage() {
   return state.gallery.find(item => item.id === selectedImage);
 }
+let renderedRecent, renderedGallery;
 function renderGallery() {
   if (!state) return;
   if (gallerySection === 'images') renderGalleryImages();
   else locationGallery.render();
+  if (renderedRecent === recentImages) return;
+  renderedRecent = recentImages;
   $('gallery-history').hidden = !recentImages.length;
   $('gallery-recent').innerHTML = recentImages.map((entry, index) => `<button class="gallery-tile" data-recent="${index}" title="${escapeHTML(entry.title)}">
       <img src="${galleryURL(entry, true)}" alt="" loading="lazy"><span>${escapeHTML(entry.title)}</span>
     </button>`).join('');
 }
 function renderGalleryImages() {
-  const item = selectedGalleryImage() || state.gallery[0];
+  const query = $('gallery-search').value.trim();
+  const list = $('gallery-list');
+  const rebuild = renderedGallery?.items !== state.gallery || renderedGallery.query !== query || renderedGallery.campaign !== campaignId;
+  if (rebuild) {
+    const matches = mediaFilter($('gallery-search'));
+    const images = matches ? state.gallery.filter(entry => matches(entry.title)) : state.gallery;
+    list.innerHTML = images.map(entry => `<button class="gallery-tile" data-gallery-id="${escapeHTML(entry.id)}"
+      aria-pressed="false" title="${escapeHTML(entry.title)}">
+      <img src="${assetURL(entry.image, true)}" alt="" loading="lazy" decoding="async"><span>${escapeHTML(entry.title)}</span>
+    </button>`).join('');
+    renderedGallery = { items: state.gallery, query, campaign: campaignId, images, selected: null };
+  }
+  const { images } = renderedGallery;
+  const item = images.find(entry => entry.id === selectedImage) || images[0];
   selectedImage = item?.id ?? null;
-  $('gallery-empty').hidden = !!item;
+  if (renderedGallery.selected !== selectedImage) {
+    list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+    if (selectedImage) list.querySelector(`[data-gallery-id="${CSS.escape(selectedImage)}"]`)?.setAttribute('aria-pressed', 'true');
+    renderedGallery.selected = selectedImage;
+  }
+  $('gallery-empty').hidden = !!state.gallery.length;
+  $('gallery-no-matches').hidden = !state.gallery.length || !!item;
   $('gallery-preview').hidden = !item;
   if (item) {
     const image = $('gallery-image'), url = assetURL(item.image);
@@ -1219,16 +1375,13 @@ function renderGalleryImages() {
     const showing = presentation?.source === 'gallery' && presentation.id === item.id;
     $('present-gallery').textContent = showing ? 'На экране игроков' : 'Показать игрокам';
     $('present-gallery').disabled = showing;
-  }
-  $('gallery-list').innerHTML = state.gallery.map(entry => `<button class="gallery-tile" data-gallery-id="${entry.id}"
-      aria-pressed="${entry.id === selectedImage}" title="${escapeHTML(entry.title)}">
-      <img src="${assetURL(entry.image, true)}" alt="" loading="lazy" decoding="async"><span>${escapeHTML(entry.title)}</span>
-    </button>`).join('');
+  } else $('gallery-image').removeAttribute('src');
 }
 ambience.fadeImage($('gallery-image'));
 ambience.fadeImage($('location-image'));
 ambience.fadeImage($('presented-image'));
 function renderPresentation() {
+  $('adventure-book-dialog')?.dispatchEvent(new Event('presentationchange'));
   $('display-label').hidden = isPlayerMap || !presentation;
   $('return-map').hidden = isPlayerMap || !presentation;
   if (presentation && !isPlayerMap) $('display-label').textContent = `Игрокам: ${presentation.title}`;
@@ -1266,7 +1419,7 @@ function showImagePreview(ref) {
   openDialog('image-dialog');
 }
 async function presentImage(ref) {
-  const response = await result(api.showPlayers(ref.source, ref.id, ref.caption));
+  const response = await result(api.showPlayers(ref.source, ref.id, ref.caption, campaignId));
   if (response?.ok && response.covered && ref.source !== 'map') toast('Сними затемнение в настройках экрана игроков, чтобы показать изображение');
   return response?.ok;
 }
@@ -1275,6 +1428,7 @@ async function importGallery(promise) {
   if (!image?.asset) return;
   const saved = await dispatch('gallery:add', { image: image.asset, title: image.title });
   if (saved?.id) {
+    $('gallery-search').value = '';
     selectedImage = saved.id;
     if (charactersTab === 'gallery') selectGallerySection('images');
   }
@@ -1306,7 +1460,10 @@ $('rename-gallery').onclick = () => {
     dispatch('gallery:rename', { id: item.id, title }), 'Сохранить', item.title);
 };
 $('remove-gallery').onclick = async () => {
-  if (selectedImage) await dispatch('gallery:remove', { id: selectedImage });
+  const item = selectedGalleryImage();
+  if (item && await askConfirmation('Иллюстрация «' + item.title + '» исчезнет из галереи и очередей показа.')) {
+    await dispatch('gallery:remove', { id: item.id });
+  }
 };
 $('return-map').onclick = () => presentImage({ source: 'map' });
 function renderLibrary() {
@@ -1980,7 +2137,7 @@ if (mapTools) {
   mapTools.bar.querySelector('.map-measure-group').after(reveal);
   $('edit-terrain').addEventListener('click', () => mapTools.close(), { capture: true });
 }
-const mapWorkbench = mapTools ? createMapWorkbench({ viewport, measurements: mapTools,
+const mapWorkbench = mapTools ? createMapWorkbench({ viewport, refreshLabels: queuePlayerLabels, measurements: mapTools,
   getState: () => state, getLayout: () => boardLayout, pointAt: mapPointAt, context: currentContext,
   dispatch, openDialog, closeDialog, closeTools() {
     mapTools.close();
@@ -1990,7 +2147,10 @@ const mapWorkbench = mapTools ? createMapWorkbench({ viewport, measurements: map
     setPlacement(null);
   }
 }) : null;
-$('edit-terrain').addEventListener('click', () => mapWorkbench?.closeZone(), { capture: true });
+$('edit-terrain').addEventListener('click', () => {
+  mapWorkbench?.closeZone();
+  mapWorkbench?.setMarksHidden(false);
+}, { capture: true });
 function hiddenEnemies() {
   const actors = mapActors();
   return state.tokens.filter(token => token.hidden && actors.get(token.combatantId)?.role === 'enemy').map(token => token.combatantId);
@@ -2210,6 +2370,7 @@ viewport.closest('.map-view').addEventListener('auxclick', event => {
   if (toggleTokenTools(event.target.closest('[data-token]'))) event.preventDefault();
 });
 function setPlacement(value) {
+  if (value?.kind === 'note' || value?.kind === 'portal') mapWorkbench?.setMarksHidden(false);
   if (value) { mapTools?.close(); tokenSelection?.close(); }
   placement = value;
   const hint = $('placement-hint');
@@ -2363,6 +2524,7 @@ $('map-note-form').onsubmit = event => {
   beginNotePlacement(note, $('map-note-caption').value.trim());
 };
 $('undo-map').onclick = () => result(api.undoMap(currentContext()));
+$('redo-map').onclick = () => result(api.redoMap(currentContext()));
 $('open-player-preview').onclick = () => result(api.detach('preview'));
 async function placeAt(event, entry) {
   const cell = placementCell(event);
@@ -2404,7 +2566,10 @@ function queuePlayerLabels() {
   if (playerLabelsFrame) return;
   playerLabelsFrame = requestAnimationFrame(() => {
     playerLabelsFrame = 0;
-    arrangePlayerLabels(viewport, $('map-world'), $('map-tokens'));
+    if (!boardProjection || draggingToken) return;
+    const [a, b] = boardProjection.matrix;
+    arrangePlayerLabels(viewport, $('map-world'), $('map-tokens'), isPlayerMap ? undefined : Math.hypot(a, b));
+    if (tokenToolsOpen) positionTokenTools();
   });
 }
 function paintPlayerMap() {
@@ -2490,12 +2655,13 @@ function positionToken(token, map, col, row, zoom = map.zoom) {
 let artworkFrame;
 viewport.addEventListener('scroll', () => {
   queueMapCamera();
+  queuePlayerLabels();
   if (!artworkFrame) artworkFrame = requestAnimationFrame(() => { artworkFrame = 0; updateArtworkView(); positionTokenTools(); });
 }, { passive: true });
 new ResizeObserver(() => {
   layoutMap();
   if (isPlayerMap) paintPlayerMap();
-  else queueMapCamera();
+  else { queueMapCamera(); queuePlayerLabels(); }
 }).observe(viewport);
 let zoomRequest = 0;
 async function changeZoom(factor, anchorX = viewport.clientWidth / 2, anchorY = viewport.clientHeight / 2) {
@@ -2791,9 +2957,11 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (!isPlayerMap && !modal && e.target.closest('.map') && !draggingToken &&
-      (e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') {
+      !e.target.closest('input, textarea, [contenteditable=true]') && !e.altKey &&
+      (e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY' && !e.shiftKey)) {
     e.preventDefault();
-    result(api.undoMap(currentContext()));
+    const redo = e.shiftKey || e.code === 'KeyY';
+    if (redo ? canRedoMap : canUndoMap) result(redo ? api.redoMap(currentContext()) : api.undoMap(currentContext()));
     return;
   }
   if (onMap && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
@@ -3040,7 +3208,14 @@ function dragTokenGroup(event, anchor, origin, map, zoom) {
   anchor.addEventListener('pointercancel', cancelTokenDrag, options);
   anchor.addEventListener('lostpointercapture', cancelTokenDrag, options);
 }
-$('import-audio').onclick = async () => { const r = await result(api.importFile('audio')); if (r?.asset) dispatch('music:add', { title: r.title, asset: r.asset, folder: currentFolder }); };
+$('import-audio').onclick = async () => {
+  const context = currentContext(), folder = currentFolder;
+  const r = await result(api.importFile('audio'));
+  if (r?.asset) {
+    $('track-search').value = '';
+    dispatch('music:add', { title: r.title, asset: r.asset, folder }, context);
+  }
+};
 $('add-folder').onclick = () => askText('Новая папка', 'Название папки', '', async name => { await dispatch('music:folder', { name }); currentFolder = name; renderMusic(); });
 const mp3Form = $('mp3-form'), mp3Link = $('mp3-link');
 function syncDesktopSettings(preferences) {
@@ -3333,6 +3508,7 @@ function readWindowState(value) {
   const rotated = !switched && !isPlayerMap && (state?.map.rotation ?? 0) !== (value.state.map.rotation ?? 0);
   if (switched && $('player-dialog').open) closeDialog($('player-dialog'));
   if (switched) {
+    mapWorkbench?.setMarksHidden(false);
     mapTools?.close();
     mapTemplates.select(null);
     tokenSelection?.close();
@@ -3356,6 +3532,12 @@ function readWindowState(value) {
     for (const dialog of document.querySelectorAll('dialog[open]:not(#campaign-dialog)')) closeDialog(dialog);
     selectedImage = previewImage = null;
     currentFolder = 'Общее';
+    for (const kind of ['gallery', 'track']) {
+      const field = $(kind + '-search');
+      field.value = '';
+      field.hidden = true;
+      $('toggle-' + kind + '-search').setAttribute('aria-expanded', 'false');
+    }
     $('audio').pause();
     cancelMusicFade?.();
     delete $('audio').dataset.source;
@@ -3367,6 +3549,7 @@ function readWindowState(value) {
   if (!detachedPanel) mapScene.syncSound(state, campaignId);
   campaignChoices = value.campaigns;
   canUndoMap = value.canUndoMap;
+  canRedoMap = value.canRedoMap;
   playerBlackout = value.playerBlackout;
   if (!previous || previous.playerBlackout !== playerBlackout) {
     $('player-blackout').hidden = !playerBlackout;
@@ -3385,8 +3568,7 @@ function readWindowState(value) {
 const pendingState = [];
 function applyWindowPatch(patch) {
   const campaignChanged = Object.hasOwn(patch, 'campaignId') && campaignId !== patch.campaignId;
-  const before = state, next = { ...state, ...patch.state };
-  if (patch.state.music && !campaignChanged) next.music = { ...before.music, ...patch.state.music };
+  const before = state, next = campaignChanged ? patch.state : StatePatch.decode(patch.state, before);
   const updated = (...keys) => campaignChanged || keys.some(key => Object.hasOwn(patch.state, key));
   const metadata = (...keys) => campaignChanged || keys.some(key => Object.hasOwn(patch, key));
   readWindowState({ ...windowSnapshot, ...patch, state: next });
@@ -3408,11 +3590,14 @@ function applyWindowPatch(patch) {
     if (visionChanged) {
       mapScene.previewFog(next, boardLayout, previewTokens);
     }
-    renderMapTokens(boardLayout.zoom);
+    if (!moveMasterTokens(before)) {
+      renderMapTokens(boardLayout.zoom);
+      syncMapTokenControls();
+    }
     if (isPlayerMap && previewTokens) paintPlayerMap();
-    syncMapTokenControls();
   }
   if (metadata('canUndoMap')) $('undo-map').disabled = !canUndoMap;
+  if (metadata('canRedoMap')) $('redo-map').disabled = !canRedoMap;
   if (isPlayerMap) {
     if (mapChanged) renderMap();
     if (metadata('presentation')) renderPresentation();
@@ -3444,24 +3629,29 @@ function applyWindowPatch(patch) {
 let initialized = false;
 api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(value));
 (async () => {
-  const initial = await api.init(); readWindowState(initial); updateUI(initial.updateStatus); updateMusicStatus(initial.musicStatus);
-  syncDesktopSettings(initial.desktop);
+  const initial = await api.init();
+  readWindowState(initial);
   if (!detachedPanel) populateThemePicker();
   renderTheme(initial.theme);
   renderMainFullscreen(initial.mainFullscreen);
   if (initial.mac) {
     document.querySelectorAll('[data-paste-shortcut]').forEach(label => { label.textContent = '⌘V'; });
   }
-  combatRoles = initial.combatRoles;
-  conditionDefinitions = initial.conditionDefinitions;
-  mapWorkbench?.addSounds(initial.zoneSounds);
-  reference = initial.reference;
-  updateShortcuts(initial.shortcuts);
-  soundTools?.apply(initial.soundPreferences);
-  soundTools?.setActive(initial.activePads, initial.soundpadPlaying);
-  musicPosition = initial.musicPosition;
-  $('combatant-role').replaceChildren(...Object.entries(combatRoles).map(([id, label]) => new Option(label, id)));
-  $('combat-role-filter').append(...Object.entries(combatRoles).map(([id, label]) => new Option(label, id)));
+  if (!isPlayerMap) {
+    updateUI(initial.updateStatus);
+    updateMusicStatus(initial.musicStatus);
+    syncDesktopSettings(initial.desktop);
+    combatRoles = initial.combatRoles;
+    conditionDefinitions = initial.conditionDefinitions;
+    mapWorkbench?.addSounds(initial.zoneSounds);
+    reference = initial.reference;
+    updateShortcuts(initial.shortcuts);
+    soundTools?.apply(initial.soundPreferences);
+    soundTools?.setActive(initial.activePads, initial.soundpadPlaying);
+    musicPosition = initial.musicPosition;
+    $('combatant-role').replaceChildren(...Object.entries(combatRoles).map(([id, label]) => new Option(label, id)));
+    $('combat-role-filter').append(...Object.entries(combatRoles).map(([id, label]) => new Option(label, id)));
+  }
   playerBlackout = initial.playerBlackout;
   $('version').textContent = `v${initial.version}`;
   if (detachedPanel) {
@@ -3492,7 +3682,7 @@ api.onState(value => initialized ? applyWindowPatch(value) : pendingState.push(v
   if (!isPlayerMap) renderCampaignSites();
   queueMapCamera();
   if (!detachedPanel) {
-    initAdventureBook();
+    openBookPage = initAdventureBook();
     initBattlemaps();
     const needsProfile = initial.systemSetup && !state.systemChosen;
     const showWelcome = ambience.start({ openDialog, closeDialog, showAtStart: initial.welcomeAtStart && !needsProfile, showTip: toast });

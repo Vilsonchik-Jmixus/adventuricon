@@ -10,6 +10,8 @@ const mainId = 'main';
 const assetPattern = /^[a-f0-9-]+\.(?:png|jpg|jpeg|webp|gif|mp3|wav|ogg|m4a|mp4|webm|flac)$/i;
 const profileId = /^(?:main|[a-f0-9-]{36})$/;
 const megabyte = 1024 * 1024;
+const maxArchiveBytes = 16 * 1024 * megabyte, maxArchiveEntries = 10000;
+const entryLimit = config => (config ? 128 : 1024) * megabyte;
 const tidyName = (name, fallback) => String(name ?? '').trim().slice(0, 100) || fallback;
 
 function writeJSON(file, value, encode = JSON.stringify) {
@@ -112,8 +114,12 @@ function createCampaignStore(root, externalTrack = () => undefined) {
     const output = destination + `.${randomUUID()}.tmp`;
     try {
       const manifest = { format: 1, name, ...(bundle && { type: 'bundle', boards: bundle.boards.length, battles: bundle.battles.length }) };
-      await fsp.writeFile(path.join(directory, 'campaign.json'), encodeCampaign(state));
-      await fsp.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
+      const campaignJSON = encodeCampaign(state), manifestJSON = JSON.stringify(manifest);
+      let bytes = Buffer.byteLength(campaignJSON);
+      if (bytes > entryLimit(true)) throw new Error('Данные кампании превышают 128 МБ. Экспортируй материалы отдельными наборами.');
+      bytes += Buffer.byteLength(manifestJSON);
+      await fsp.writeFile(path.join(directory, 'campaign.json'), campaignJSON);
+      await fsp.writeFile(path.join(directory, 'manifest.json'), manifestJSON);
       await fsp.mkdir(path.join(directory, 'assets'));
       const wanted = bundle && bundleMedia(bundle);
       const media = new Map((await fsp.readdir(source.assets, { withFileTypes: true }))
@@ -127,9 +133,23 @@ function createCampaignStore(root, externalTrack = () => undefined) {
           media.set(`assets/${track.asset}`, file);
         }
       }
+      // Never report a successful save for an archive the importer rejects.
+      if (media.size + 2 > maxArchiveEntries) throw new Error('В архиве больше 10 000 файлов. Раздели материалы на наборы.');
+      const seen = new Set(), inodes = new Set();
       for (const [file, from] of media) {
+        const key = file.toLowerCase();
+        if (!assetPattern.test(file.slice(7)) || seen.has(key)) throw new Error('Проверь имена медиафайлов в кампании');
+        seen.add(key);
+        const stat = await fsp.stat(from);
+        if (!stat.isFile() || stat.size > entryLimit(false)) throw new Error('Файл недоступен или больше 1 ГБ · ' + file);
+        bytes += stat.size;
+        if (bytes > maxArchiveBytes) throw new Error('В архиве больше 16 ГБ данных. Раздели материалы на наборы.');
         const to = path.join(directory, file);
-        await fsp.link(from, to).catch(() => fsp.copyFile(from, to));
+        const inode = stat.dev + ':' + stat.ino;
+        // A tar hard-link entry would be rejected by our regular-file-only importer.
+        if (stat.nlink > 1 && inodes.has(inode)) await fsp.copyFile(from, to);
+        else await fsp.link(from, to).catch(() => fsp.copyFile(from, to));
+        inodes.add(inode);
       }
       await tar.create({ cwd: directory, gzip: true, file: output, portable: true, strict: true }, ['campaign.json', 'manifest.json', ...media.keys()]);
       await fsp.rename(output, destination);
@@ -148,8 +168,8 @@ function createCampaignStore(root, externalTrack = () => undefined) {
         bytes += entry.size;
         if (invalid || !['File', 'OldFile'].includes(entry.type) || (!config && !media) ||
             !Number.isSafeInteger(entry.size) || entry.size < 0 ||
-            entry.size > (config ? 128 : 1024) * megabyte || bytes > 16 * 1024 * megabyte ||
-            seen.size >= 10000 || seen.has(name.toLowerCase())) {
+            entry.size > entryLimit(config) || bytes > maxArchiveBytes ||
+            seen.size >= maxArchiveEntries || seen.has(name.toLowerCase())) {
           invalid = true;
           return false;
         }
@@ -167,17 +187,77 @@ function createCampaignStore(root, externalTrack = () => undefined) {
       }));
       return { manifest, state };
   }
-  async function importArchive(file) {
+  async function importArchive(file, copyName) {
     const id = randomUUID(), target = paths(id);
     try {
       const { state, manifest } = await readArchive(file, target, 'campaign');
       writeJSON(target.file, state, encodeCampaign);
       await fsp.rm(path.join(target.directory, 'manifest.json'));
-      return register(id, tidyName(manifest.name, 'Кампания') + ' · копия');
+      const base = tidyName(copyName ?? manifest.name, 'Кампания');
+      const taken = new Set(index.profiles.map(entry => entry.name));
+      let label, number = 1;
+      do {
+        const suffix = ' · копия' + (number > 1 ? ' ' + number : '');
+        label = base.slice(0, 100 - suffix.length).trimEnd() + suffix;
+        number++;
+      } while (taken.has(label));
+      return register(id, label);
     } catch (error) {
       await fsp.rm(target.directory, { recursive: true, force: true });
       throw error;
     }
+  }
+  // One self-contained archive per checkpoint. The small sidecar makes the
+  // picker cheap even for large campaigns. A missing sidecar is recoverable.
+  const snapshotFile = /^([a-f0-9-]{36})\.tar\.gz$/;
+  function checkpoint(id) {
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('Точка сохранения не найдена');
+    const directory = path.join(paths(index.active).directory, 'checkpoints');
+    return { directory, file: path.join(directory, id + '.tar.gz'), info: path.join(directory, id + '.json') };
+  }
+  async function details(id) {
+    const { file, info } = checkpoint(id);
+    const stat = await fsp.lstat(file).catch(() => null);
+    if (!stat?.isFile()) throw new Error('Точка сохранения не найдена');
+    const meta = await fsp.readFile(info, 'utf8').then(JSON.parse).catch(() => null);
+    return { id, name: tidyName(meta?.name, 'Копия кампании'), size: stat.size,
+      created: stat.mtimeMs, map: tidyName(meta?.map, ''), battle: tidyName(meta?.battle, '') };
+  }
+  async function listCheckpoints() {
+    const directory = path.join(paths(index.active).directory, 'checkpoints');
+    const files = await fsp.readdir(directory, { withFileTypes: true }).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return [];
+    });
+    const output = [];
+    for (const file of files) {
+      const match = snapshotFile.exec(file.name);
+      if (file.isFile() && match) output.push(await details(match[1]));
+    }
+    return output.sort((a, b) => b.created - a.created);
+  }
+  async function saveCheckpoint(state, title) {
+    const id = randomUUID(), { directory, file, info } = checkpoint(id);
+    const name = tidyName(title, '');
+    if (!name) throw new Error('Дай точке сохранения название');
+    const map = state.boards.find(item => item.id === state.activeMapId)?.title;
+    const battle = state.battles.find(item => item.id === state.activeBattleId)?.title;
+    await fsp.mkdir(directory, { recursive: true });
+    await fsp.writeFile(info, JSON.stringify({ name, map, battle }), { flag: 'wx' });
+    try { await exportArchive(file, state); }
+    catch (error) { await fsp.rm(info, { force: true }); throw error; }
+    return id;
+  }
+  async function restoreCheckpoint(id) {
+    const { name } = await details(id);
+    const original = index.profiles.find(item => item.id === index.active).name;
+    return importArchive(checkpoint(id).file, original.slice(0, 40) + ' · ' + name);
+  }
+  async function removeCheckpoint(id) {
+    await details(id);
+    const { file, info } = checkpoint(id);
+    await fsp.unlink(file);
+    await fsp.rm(info, { force: true });
   }
   function exportBundle(destination, state, kind, ids) {
     const bundle = prepareBundle(state, kind, ids);
@@ -211,7 +291,8 @@ function createCampaignStore(root, externalTrack = () => undefined) {
       throw error;
     } finally { await fsp.rm(directory, { recursive: true, force: true }); }
   }
-  return { get index() { return index; }, load, select, create, rename, exportArchive, importArchive, exportBundle, importBundle };
+  return { get index() { return index; }, load, select, create, rename, exportArchive, importArchive,
+    listCheckpoints, saveCheckpoint, restoreCheckpoint, removeCheckpoint, exportBundle, importBundle };
 }
 
 module.exports = { createCampaignStore, writeJSON, encodeCampaign, assetPattern };

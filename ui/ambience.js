@@ -38,11 +38,17 @@ const ambience = (() => {
     'Ctrl + колёсико меняет масштаб карты мастера.',
     'Метка на карте открывает нужную карточку на сюжетной доске.',
     'F во время перетаскивания жетона ставит точку маршрута, Alt + F убирает её.',
+    '«Перед игрой» в кампаниях найдёт пропавшие файлы и ссылки.',
+    '«С отрядом» переносит раны и эффекты героев в следующий бой.',
+    'Звёздочка в книге добавляет страницу в закладки.',
+    'Ctrl + Shift + Z повторяет отменённое действие на карте.',
   ];
   let previousCombat;
 
   function animate(element, frames, duration) {
-    if (!element || motionReduced() || !element.getClientRects().length) return;
+    // A geometry read immediately after replacing a card forces the browser
+    // to lay out the entire tracker synchronously on every change of HP.
+    if (!element?.isConnected || motionReduced() || element.closest('[hidden]')) return;
     element.animate(frames, { duration, easing: 'cubic-bezier(.2,.65,.3,1)' });
   }
 
@@ -50,7 +56,7 @@ const ambience = (() => {
     const previous = previousCombat;
     previousCombat = { roster, battle, turn, round };
     if (previous?.roster === roster && previous.turn === turn && previous.round === round) return;
-    if (!previous || previous.battle !== battle || motionReduced() || !list.getClientRects().length) return;
+    if (!previous || previous.battle !== battle || motionReduced() || list.closest('[hidden]')) return;
     if (round !== previous.round) {
       animate(document.getElementById('round'), [{ color: 'var(--mint)' }, {}], 260);
     }

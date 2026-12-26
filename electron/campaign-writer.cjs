@@ -1,5 +1,22 @@
 const fs = require('node:fs/promises');
 const { encodeCampaign } = require('./campaigns.cjs');
+const { setTimeout: delayRetry } = require('node:timers/promises');
+
+// A backup utility or another reader can briefly lock a Windows file.
+// Keep the last complete save in place and retry publishing the full temp
+// file. Persistent errors still reach the GM and leave the newest edit queued.
+async function publish(temporary, file) {
+  const delays = [25, 75, 150, 300, 600];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(temporary, file);
+      return;
+    } catch (error) {
+      if (attempt === delays.length || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+      await delayRetry(delays[attempt]);
+    }
+  }
+}
 
 function createCampaignWriter(onError, delay = 140) {
   const pending = new Map(), writes = new Map();
@@ -12,7 +29,7 @@ function createCampaignWriter(onError, delay = 140) {
       await handle.writeFile(encodeCampaign(state), 'utf8');
       await handle.sync();
     } finally { await handle.close(); }
-    await fs.rename(temporary, file);
+    await publish(temporary, file);
   }
   function flushFile(file) {
     const current = writes.get(file);

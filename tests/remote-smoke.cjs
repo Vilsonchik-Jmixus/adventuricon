@@ -5,7 +5,8 @@ const root = path.resolve(__dirname, '..');
 const env = { ...process.env, DM_SCREEN_TEST: '1', DM_SCREEN_REMOTE_TEST: '1', DM_SCREEN_DATA: path.join(root, 'test-results', `remote-${Date.now()}`) }; delete env.ELECTRON_RUN_AS_NODE;
 let app;
 (async () => {
-  app = await electron.launch({ executablePath: require('electron'), args: [root], env });
+  const executablePath = process.env.DM_SCREEN_EXECUTABLE;
+  app = await electron.launch({ executablePath: executablePath || require('electron'), args: executablePath ? [] : [root], env });
   const page = await app.firstWindow();
   await expect.poll(async () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(w => /^https:\/\//.test(w.getURL())).length), { timeout: 60000 }).toBeGreaterThanOrEqual(2);
   await expect.poll(async () => app.evaluate(async ({ webContents }) => {
@@ -54,14 +55,17 @@ let app;
   await page.click('[data-detach="info"]');
   const refWindow = await pendingRef;
   await refWindow.click('[data-reference-tab="web"]');
-  const infoViewState = await app.evaluate(({ BrowserWindow }) => {
+  const infoViewState = () => app.evaluate(({ BrowserWindow }) => {
     const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('?panel=info'));
     return owner.contentView.children.filter(view => view.webContents).map(view => {
       const preferences = view.webContents.getLastWebPreferences();
       return { url: view.webContents.getURL(), node: preferences.nodeIntegration, sandbox: preferences.sandbox, preload: preferences.preload };
     });
   });
-  assert.ok(infoViewState.some(view => /duckduckgo\.com/.test(view.url) && !view.node && view.sandbox && preloadName(view.preload) === expectedPreload));
+  // The native child view is moved and navigated asynchronously, after the
+  // selected tab has already changed in the renderer.
+  await expect.poll(async () => (await infoViewState()).some(view => /duckduckgo\.com/.test(view.url) &&
+    !view.node && view.sandbox && preloadName(view.preload) === expectedPreload), { timeout: 30_000 }).toBe(true);
   await refWindow.click('[data-detach="info"]');
   await page.click('#open-bookmarks');
   await page.click('#bookmarks-list [data-bookmark]');

@@ -26,6 +26,10 @@ async function dock(panel, name) {
   application = await electron.launch({ executablePath, args: launchArgs, env });
   const page = await application.firstWindow(); const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  await page.evaluate(() => {
+    window.saveErrors = [];
+    dm.onStatus(status => { if (status.scope === 'save-failed') window.saveErrors.push(status.text); });
+  });
   await expect(page.locator('#version')).toHaveText(`v${version}`);
   assert.equal((await page.evaluate(() => dm.desktopSettings({ hideNewTokens: false }))).ok, true);
   await page.waitForFunction(() => document.querySelector('#map-image').naturalWidth > 0);
@@ -146,7 +150,8 @@ async function dock(panel, name) {
       if (error.code === 'ENOENT') return null;
       throw error;
     }
-  }).toEqual({ zoom: 1, hp: 20, col: live.state.tokens[0].col });
+  }, { timeout: 15_000 }).toEqual({ zoom: 1, hp: 20, col: live.state.tokens[0].col });
+  assert.deepEqual(await page.evaluate(() => window.saveErrors), []);
   // Clipboard import exercises the actual privileged image path and app asset protocol.
   const clipPNG = (await page.screenshot()).toString('base64');
   const clipTypes = await application.evaluate(async ({ clipboard, ClipboardItem }, base64) => {

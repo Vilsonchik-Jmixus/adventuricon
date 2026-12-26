@@ -8,7 +8,7 @@ const fields = {
   'zone:save': 'zones', 'zone:remove': 'zones',
 };
 const mapKeys = ['image', 'grid', 'offsetX', 'offsetY', 'opacity', 'color', 'visible', 'playerGrid', 'tokenNames', 'tokenNameSize',
-  'playerNameMin', 'playerOutline', 'playerOutlineColor', 'rotation', 'diagonals', 'gridType', 'gridEven'];
+  'playerNameMin', 'playerOutline', 'playerOutlineColor', 'playerHealth', 'playerFit', 'playerRotation', 'rotation', 'diagonals', 'gridType', 'gridEven'];
 const sameCell = (a, b) => a === b || a?.col === b?.col && a?.row === b?.row;
 const sameNameColor = (a, b) => a === b || a && b && typeof a === 'object' && typeof b === 'object' &&
   a.from === b.from && a.to === b.to;
@@ -21,9 +21,9 @@ const tokensById = tokens => new Map(tokens.map(token => [token.combatantId, tok
 function tokenChanges(before, after) {
   if (before === after) return [];
   const oldTokens = tokensById(before), newTokens = tokensById(after);
-  return [...new Set([...oldTokens.keys(), ...newTokens.keys()])].flatMap(id => {
+  return [...new Set([...oldTokens.keys(), ...newTokens.keys()])].flatMap((id, index) => {
     const previous = oldTokens.get(id), current = newTokens.get(id);
-    return sameToken(previous, current) ? [] : [{ id, previous, current }];
+    return sameToken(previous, current) ? [] : [{ id, previous, current, index }];
   });
 }
 
@@ -77,7 +77,16 @@ function restoreTokens(tokens, changes, existing, strict = false) {
   if (strict && restored.some(token => stationary.some(other => sameCell(token, other)))) {
     throw new Error('Клетка для возврата занята. Освободи её и повтори отмену.');
   }
-  return [...stationary, ...restored];
+  // Preserve the original paint order, including after a group moved or
+  // travelled to another board. Changes are in the old token array's order.
+  const result = [];
+  let i = 0;
+  for (const change of eligible) {
+    if (!change.previous) continue;
+    while (i < stationary.length && result.length < change.index) result.push(stationary[i++]);
+    result.push(change.previous);
+  }
+  return result.concat(stationary.slice(i));
 }
 
 function undoMapAction(state, entry) {
@@ -103,8 +112,12 @@ function undoMapAction(state, entry) {
     }
   }
   if (entry.field === 'notePins') previous = previous.filter(pin => state.story.notes.some(note => note.id === pin.noteId));
-  if (entry.field === 'terrain') previous = previous.filter(item => item.kind !== 'portal' || state.boards.some(map => map.id === item.targetMapId));
+  const validPortals = terrain => terrain.filter(item => item.kind !== 'portal' || state.boards.some(map => map.id === item.targetMapId));
+  if (entry.field === 'terrain') previous = validPortals(previous);
   if (entry.field === 'map') previous = { ...board.map, ...previous };
+  // A combatant may have been removed from the tracker after changing grid
+  // type. Only restore positions for tokens that still exist on this board.
+  const grid = entry.gridTokens && tokensById(entry.gridTokens);
   const movement = entry.movement;
   const battles = movement ? state.battles.map(battle =>
     battle.id === movement.battleId && battle.round === movement.round && battle.turn === movement.actorId
@@ -113,10 +126,42 @@ function undoMapAction(state, entry) {
   return { ...state, revision: state.revision + 1,
     battles,
     boards: state.boards.map(item => item === board ? { ...item, [entry.field]: previous,
-      ...(entry.gridTokens ? { tokens: entry.gridTokens } : {}),
-      terrain: entry.terrain ?? (entry.field === 'terrain' ? previous : item.terrain),
+      ...(grid ? { tokens: item.tokens.map(token => {
+        const position = grid.get(token.combatantId);
+        return position ? { ...token, col: position.col, row: position.row } : token;
+      }) } : {}),
+      terrain: entry.terrain ? validPortals(entry.terrain) : (entry.field === 'terrain' ? previous : item.terrain),
       zones: entry.zones ?? (entry.field === 'zones' ? previous : item.zones),
       fog: entry.fog ?? (entry.field === 'fog' ? previous : item.fog) } : item) };
 }
 
-module.exports = { rememberMapAction, rememberTravel, undoMapAction };
+// Derive the inverse from the change that actually succeeded. Replaying a
+// reducer command could roll new IDs, reset effects or fire a zone twice.
+function inverseMapAction(before, after, entry) {
+  const board = before.boards.find(item => item.id === before.activeMapId);
+  const next = after.boards.find(item => item.id === board.id);
+  if (entry.field === 'travel') {
+    const other = before.boards.find(item => item.id === entry.from);
+    const changed = after.boards.find(item => item.id === entry.from);
+    return rememberTravel(board, other, next, changed);
+  }
+  if (entry.field === 'tokens') {
+    const inverse = { field: 'tokens', changes: tokenChanges(board.tokens, next.tokens) };
+    if (entry.zones) inverse.zones = board.zones;
+    if (entry.terrain) inverse.terrain = board.terrain;
+    if (entry.fog) inverse.fog = board.fog;
+    if (entry.movement) {
+      const current = before.battles.find(item => item.id === entry.movement.battleId);
+      const restored = after.battles.find(item => item.id === entry.movement.battleId);
+      const diff = (restored?.movementUsed ?? 0) - (current?.movementUsed ?? 0);
+      if (diff) inverse.movement = { ...entry.movement, spent: diff };
+    }
+    return inverse.changes.length || inverse.zones || inverse.terrain || inverse.movement ? inverse : null;
+  }
+  if (entry.field === 'map') return rememberMapAction({ type: 'map:settings' }, board, next);
+  if (entry.added) return rememberMapAction({ type: 'map:erase', payload: { id: entry.added } }, board, next);
+  if (entry.removed) return { field: 'drawings', added: entry.removed.id };
+  return { field: entry.field, previous: board[entry.field] };
+}
+
+module.exports = { rememberMapAction, rememberTravel, undoMapAction, inverseMapAction };

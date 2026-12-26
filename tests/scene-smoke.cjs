@@ -35,10 +35,11 @@ function fogAlpha(page, x, y) {
   }, { x, y });
 }
 async function main() {
-  app = await _electron.launch({ executablePath: require('electron'), args: [path.resolve('.')], env, timeout: 45_000 });
+  const packed = process.env.DM_SCREEN_EXECUTABLE;
+  app = await _electron.launch({ executablePath: packed || require('electron'), args: packed ? [] : [path.resolve('.')], env, timeout: 45_000 });
   const master = await app.firstWindow();
-  assert.equal((await master.evaluate(() => dm.desktopSettings({ hideNewTokens: false }))).ok, true);
   await expect(master.locator('#version')).toHaveText(`v${require('../package.json').version}`);
+  assert.equal((await master.evaluate(() => dm.desktopSettings({ hideNewTokens: false }))).ok, true);
   await master.click('#map-settings');
   const field = await master.locator('#grid-form [name="grid"]').boundingBox();
   const backdrop = await master.locator('#grid-dialog').boundingBox();
@@ -147,8 +148,8 @@ async function main() {
   await drag(master, 96, 96, 160, 96);
   assert.equal((await state(master)).tokens[0].col, 1);
   await expect(master.locator('#terrain-toolbar')).toBeHidden();
-  master.once('dialog', dialog => dialog.accept());
   await master.click('#fog-reset');
+  await master.click('#confirm-action');
   const pending = app.waitForEvent('window');
   await master.click('[data-detach="map"]');
   const player = await pending;

@@ -109,6 +109,9 @@ async function main() {
   await click('#ab-mode');
   await click('#ab-editor a[data-kind=page]');
   await expect(locate('#ab-status')).toContainText('удалена');
+  await expect(locate('#ab-choices')).toContainText('удалена');
+  await expect(locate('#ab-relink')).toBeVisible();
+  await click('#ab-cancel');
   await click('#ab-close');
   await click('#screen-settings');
   await locate('[data-sound-option="book"]').uncheck();

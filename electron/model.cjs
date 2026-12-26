@@ -1,4 +1,5 @@
 const { randomUUID, randomInt } = require('node:crypto');
+const { importParty } = require('./party.cjs');
 const { roleOf, effectsFor, MANUAL_IDS, revealsFog } = require('./combat-rules.cjs');
 const Geometry = require('../ui/map-geometry.js');
 const MapLighting = require('../ui/map-terrain.js');
@@ -182,6 +183,30 @@ function portraitsByBattle(battles, previousBattles, previous = {}) {
   return groups.length === Object.keys(previous).length && groups.every(([id, actors]) => previous[id] === actors)
     ? previous : Object.fromEntries(groups);
 }
+// A token may belong to a different encounter. Keep one projection of the
+// visible board, keyed by membership, not by positions. On an HP edit only
+// the changed encounter needs to be scanned. Never store mutable draft arrays.
+let placedCache;
+function placedRoster(battles, tokens) {
+  const prior = placedCache;
+  const same = prior && (tokens === prior.tokens || (tokens.length === prior.tokens.length &&
+    tokens.every((token, i) => token.combatantId === prior.tokens[i].combatantId)));
+  if (same && (battles === prior.battles || (battles.length === prior.battles.length &&
+      battles.every((battle, i) => battle.combatants === prior.battles[i].combatants)))) return prior;
+  const members = same ? prior.members : new Set(tokens.map(t => t.combatantId));
+  const groups = battles.map(({ combatants }, i) => {
+    if (same && prior.battles[i]?.combatants === combatants) return prior.groups[i];
+    return members.size ? combatants.filter(actor => members.has(actor.id)) : [];
+  });
+  const actors = groups.flat();
+  if (same && sameEntries(prior.actors, actors)) {
+    placedCache = { ...prior, battles, groups, tokens };
+  } else {
+    const sizes = new Map(actors.map(actor => [actor.id, TokenStyle.size(actor.tokenSize)]));
+    placedCache = { battles, groups, tokens, members, actors, sizes };
+  }
+  return placedCache;
+}
 function activeView(state) {
   if (state === lastViewState) return lastView;
   const battle = state.battles.find(entry => entry.id === state.activeBattleId);
@@ -195,9 +220,12 @@ function activeView(state) {
       board.tokens.map(token => token.combatantId)));
   let mapCombatants = lastView?.mapCombatants, visionOrigins = lastView?.visionOrigins;
   if (mapActorsChanged) {
-    const placed = new Set(board.tokens.map(token => token.combatantId));
-    const actors = state.battles.flatMap(entry => entry.combatants.filter(c => placed.has(c.id)).map(c => describe(c, state.rules)));
-    if (!sameEntries(mapCombatants, actors)) mapCombatants = actors;
+    const placed = placedRoster(state.battles, board.tokens);
+    if (placed.rules !== state.rules) {
+      placed.rules = state.rules;
+      placed.descriptions = placed.actors.map(c => describe(c, state.rules));
+    }
+    mapCombatants = placed.descriptions;
   }
   if (mapActorsChanged || previousBoard?.tokens !== board.tokens &&
       !sameEntries(previousBoard?.tokens.map(token => !!token.hidden), board.tokens.map(token => !!token.hidden))) {
@@ -299,6 +327,12 @@ function readCustomTable(value) {
   return { id: value.id, title: text(value.title, 80) || 'Моя таблица', rows, group: 'user',
     dice: clamp(Math.round(finite(value.dice, 20)), Math.max(8, rows.length), 100), icon: RulesProfile.icon(value.icon) };
 }
+function removeQueuedImages(scenes, source, ids) {
+  const remove = ref => ref.source === source && ids.has(ref.id);
+  if (!scenes.some(scene => scene.showQueue?.some(remove))) return scenes;
+  return scenes.map(scene => scene.showQueue?.some(remove)
+    ? { ...scene, showQueue: scene.showQueue.filter(ref => !remove(ref)) } : scene);
+}
 function readShowQueue(value, state) {
   return (Array.isArray(value) ? value.slice(0, 30) : []).flatMap(ref => {
     const { source, id, caption } = ref ?? {};
@@ -320,13 +354,6 @@ function newCombatant(fields, hp = fields.maxHp) {
 const cellIndex = n => clamp(Math.round(finite(n, 0)), 0, 2000);
 function tokenSizes(state) {
   return new Map(state.battles.flatMap(battle => battle.combatants.map(actor => [actor.id, TokenStyle.size(actor.tokenSize)])));
-}
-function tokenSizeFor(state, id) {
-  for (const battle of state.battles) {
-    const actor = battle.combatants.find(actor => actor.id === id);
-    if (actor) return TokenStyle.size(actor.tokenSize);
-  }
-  return 1;
 }
 function placeToken(board, id, { col, row }, sizes, size) {
   if (board.tokens.some(t => t.combatantId === id)) return;
@@ -434,23 +461,21 @@ function updateExploration(state, board) {
   const previous = board.fog.explored;
   let explored = exploredSets.get(previous);
   let added;
-  for (const { combatants } of state.battles) {
-    for (const actor of combatants) {
-      const token = placed.get(actor.id);
-      if (!token || !revealsFog(actor)) continue;
-      const { col, row } = token;
-      const size = TokenStyle.size(actor.tokenSize);
-      const range = TokenStyle.vision(token.visionFeet ?? actor.visionFeet) / 5;
-      const key = `${col},${row},${size},${range}`;
-      const cached = cache.byActor.get(actor.id);
-      const sight = cached?.key === key ? cached : { key, cells: visibleCells(board.map, [{ col, row, size, range }], walls) };
-      nextSight.set(actor.id, sight);
-    }
+  for (const actor of placedRoster(state.battles, board.tokens).actors) {
+    const token = placed.get(actor.id);
+    if (!token || !revealsFog(actor)) continue;
+    const { col, row } = token;
+    const size = TokenStyle.size(actor.tokenSize);
+    const range = TokenStyle.vision(token.visionFeet ?? actor.visionFeet) / 5;
+    const key = `${col},${row},${size},${range}`;
+    const cached = cache.byActor.get(actor.id);
+    const sight = cached?.key === key ? cached : { key, cells: visibleCells(board.map, [{ col, row, size, range }], walls) };
+    nextSight.set(actor.id, sight);
   }
   // Keep the same discovery order when several origins reveal new cells together.
   for (const token of board.tokens) {
     const sight = nextSight.get(token.combatantId);
-    if (!sight || token.hidden) continue;
+    if (!sight || token.hidden || sight.checked === previous) continue;
     if (!explored) {
       explored = new Set(previous);
       exploredSets.set(previous, explored);
@@ -462,6 +487,13 @@ function updateExploration(state, board) {
   cache.byActor = nextSight;
   if (added?.size) {
     board.fog.explored = [...explored, ...added].slice(-32000);
+  }
+  // An unchanged origin need not scan its visible cells again until a reset
+  // or eviction. A different explored array (undo, import) invalidates this.
+  if (!added || previous.length + added.size <= 32000) {
+    for (const sight of nextSight.values()) sight.checked = board.fog.explored;
+  } else {
+    for (const sight of nextSight.values()) sight.checked = null;
   }
 }
 function mapSoundSettings(p, grid) {
@@ -511,7 +543,7 @@ function advanceTurn(state, battle) {
 function copyForAction(state, type, p) {
   // Structural operations that touch several saved encounters still make a full transactional copy.
   const s = { ...state };
-  if (/^(journal:|workspace:|table:)/.test(type)) return s;
+  if (/^(party:import$|journal:|workspace:|table:)/.test(type)) return s;
   if (type === 'map:remove') return { ...s, boards: [...state.boards] };
   if (type === 'battle:create' || type === 'battle:duplicate' || type === 'battle:remove') return { ...s, battles: [...state.battles] };
   if (type === 'battle:save') return { ...s, battles: replaceActive(state.battles, state.activeBattleId, b => ({ ...b })) };
@@ -563,7 +595,12 @@ function copyForAction(state, type, p) {
       if (type === 'fog:enabled' || type === 'fog:reset') copy.fog = { ...board.fog };
       return copy;
     });
-    if (type === 'token:move' || type === 'token:move-group') s.battles = replaceActive(state.battles, state.activeBattleId, battle => ({ ...battle }));
+    if (type === 'token:move' || type === 'token:move-group') {
+      const active = state.battles.find(entry => entry.id === state.activeBattleId);
+      if (active.turn && (type === 'token:move' ? active.turn === p.id : Array.isArray(p.ids) && p.ids.includes(active.turn))) {
+        s.battles = replaceActive(state.battles, active.id, battle => ({ ...battle }));
+      }
+    }
     return s;
   }
   if (type.startsWith('story:')) {
@@ -594,7 +631,7 @@ function reducer(state, action, changes, preferences = {}) {
   const battle = s.battles.find(entry => entry.id === s.activeBattleId);
   const board = s.boards.find(entry => entry.id === s.activeMapId);
   if (p.expectedBattleId && p.expectedBattleId !== battle.id &&
-      /^(combatant:|combat:|battle:(save|duplicate)|token:(add|move-group)|library:deploy)/.test(action.type)) {
+      /^(party:import$|scene:open$|combatant:|combat:|battle:(save|duplicate)|token:(add|move-group)|library:deploy)/.test(action.type)) {
     throw new Error('Бой переключился. Открой действие заново.');
   }
   if (p.expectedMapId && p.expectedMapId !== board.id &&
@@ -661,6 +698,7 @@ function reducer(state, action, changes, preferences = {}) {
       const removed = s.battles.splice(index, 1)[0];
       s.scenes = s.scenes.map(scene => scene.battleId === removed.id ? { ...scene, battleId: null } : scene);
       const ids = new Set(removed.combatants.map(c => c.id));
+      s.scenes = removeQueuedImages(s.scenes, 'portrait', ids);
       s.boards = s.boards.map(b => b.tokens.some(t => ids.has(t.combatantId))
         ? { ...b, tokens: b.tokens.filter(t => !ids.has(t.combatantId)) } : b);
       if (removed.id === s.activeBattleId) {
@@ -749,11 +787,15 @@ function reducer(state, action, changes, preferences = {}) {
       else s.scenes.push({ id: randomUUID(), ...fields });
       break;
     }
+    case 'party:import':
+      s.battles = importParty(s, p.party, battle.id);
+      break;
     case 'scene:open': {
       const scene = s.scenes.find(entry => entry.id === p.id);
       if (!scene) throw new Error('Сцена уже удалена');
       if (scene.mapId && s.boards.some(entry => entry.id === scene.mapId)) s.activeMapId = scene.mapId;
       if (scene.battleId && s.battles.some(entry => entry.id === scene.battleId)) s.activeBattleId = scene.battleId;
+      if (p.party) s.battles = importParty(s, p.party, s.activeBattleId, battle.id);
       const track = s.music.tracks.find(entry => entry.id === scene.trackId);
       s.music.current = track?.id ?? null;
       s.music.playing = !!track;
@@ -823,6 +865,7 @@ function reducer(state, action, changes, preferences = {}) {
       break;
     }
     case 'combatant:remove':
+      s.scenes = removeQueuedImages(s.scenes, 'portrait', new Set([p.id]));
       battle.combatants = battle.combatants.filter(c => c.id !== p.id);
       s.boards = s.boards.map(savedBoard => savedBoard.tokens.some(t => t.combatantId === p.id)
         ? { ...savedBoard, tokens: savedBoard.tokens.filter(t => t.combatantId !== p.id) } : savedBoard);
@@ -1009,7 +1052,7 @@ function reducer(state, action, changes, preferences = {}) {
         const free = board.map.gridType === 'free';
         const col = free ? finite(p.col, t.col) : cellIndex(finite(p.col, t.col));
         const row = free ? finite(p.row, t.row) : cellIndex(finite(p.row, t.row));
-        const size = tokenSizeFor(s, p.id);
+        const size = placedRoster(state.battles, board.tokens).sizes.get(p.id) ?? 1;
         if (!canMoveToken(board, t, col, row, p.waypoints, size)) throw new Error('Проход перекрыт');
         const moved = moveToken(board, battle, t, { col, row }, p.waypoints ?? [], size, changes);
         board.tokens = board.tokens.map(token => token === t ? moved : token);
@@ -1018,7 +1061,7 @@ function reducer(state, action, changes, preferences = {}) {
     }
     case 'token:move-group': {
       if (!Array.isArray(p.ids) || !p.ids.includes(p.anchor) || !validCell(p, board.map)) throw new Error('Выбери жетоны и точку на карте');
-      const sizes = tokenSizes(s), ids = new Set(p.ids);
+      const sizes = placedRoster(state.battles, board.tokens).sizes, ids = new Set(p.ids);
       const tokens = board.tokens.map(token => ({ ...token, size: sizes.get(token.combatantId) ?? 1 }));
       const destinations = new Map(Geometry.groupMove(board.map, blockingWalls(board.terrain), tokens, ids, p.anchor, p)
         .map(cell => [cell.id, cell]));
@@ -1265,6 +1308,7 @@ function reducer(state, action, changes, preferences = {}) {
     }
     case 'gallery:remove':
       s.gallery = s.gallery.filter(item => item.id !== p.id);
+      s.scenes = removeQueuedImages(s.scenes, 'gallery', new Set([p.id]));
       break;
     case 'story:save': {
       const fields = { title: text(p.title) || 'Без названия', body: String(p.body ?? '').slice(0, 20000) };
@@ -1353,6 +1397,12 @@ function reducer(state, action, changes, preferences = {}) {
       }
       break;
     }
+    case 'music:rename': {
+      const title = text(p.title);
+      if (!title) throw new Error('Введи название трека');
+      s.music.tracks = replaceActive(s.music.tracks, p.id, track => ({ ...track, title }));
+      break;
+    }
     case 'music:move': {
       if (s.music.folders.includes(p.folder)) {
         s.music.tracks = replaceActive(s.music.tracks, p.id, track => ({ ...track, folder: p.folder }));
@@ -1419,7 +1469,7 @@ function reducer(state, action, changes, preferences = {}) {
     action.type === 'terrain:add' && ['wall', 'door', 'window'].includes(p.kind) ||
     action.type === 'terrain:remove' && beforeBoard.terrain.some(item => item.id === p.id && ['wall', 'door', 'window'].includes(item.kind));
   if (visionChanged || gridChanged || terrainChanged || action.type === 'token:settings' && 'visionFeet' in p ||
-      /^(token:(add|move|move-group|visibility)$|terrain:travel$|fog:|map:(image|select)$|battle:select$|scene:open$|library:deploy$|combat:event-run$)/.test(action.type)) {
+      /^(token:(add|move|move-group|visibility)$|terrain:travel$|fog:|map:(image|select)$|battle:select$|scene:open$|party:import$|library:deploy$|combat:event-run$)/.test(action.type)) {
     s.boards = replaceActive(s.boards, s.activeMapId, current => {
       if (!current.fog.enabled) return current;
       const updated = { ...current, fog: { ...current.fog } };

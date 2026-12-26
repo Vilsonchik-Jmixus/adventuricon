@@ -224,6 +224,7 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
         const card = existing.get(note.id);
         const before = card && renderedNotes.get(card);
         existing.delete(note.id);
+        if (previous && before === note) continue;
         if (!card) cards.append(createCard(note));
         else if (before.kind !== note.kind || before.title !== note.title || before.body !== note.body ||
           before.color !== note.color || before.icon !== note.icon ||
@@ -320,7 +321,7 @@ function createStoryBoard({ getStory, dispatch, openDialog, closeDialog, assetUR
     }
   };
   get('story-delete').onclick = async () => {
-    if (confirm(editingText ? 'Удалить текст?' : 'Удалить заметку и её связи?') &&
+    if (await askConfirmation(editingText ? 'Удалить текст?' : 'Удалить заметку и её связи?') &&
         (await dispatch('story:remove', { id: editing }))?.ok) closeDialog(dialog);
   };
   get('story-links').onclick = event => {

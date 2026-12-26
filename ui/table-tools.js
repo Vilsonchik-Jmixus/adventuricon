@@ -149,7 +149,7 @@ function createTableTools({ getState, dispatch, context, openDialog, closeDialog
   get('table-edit').onclick = () => edit(selected);
   get('table-add-row').onclick = () => addRow()?.focus();
   get('table-delete').onclick = async () => {
-    if (!editing || !confirm('Удалить эту таблицу?')) return;
+    if (!editing || !await askConfirmation('Удалить эту таблицу?')) return;
     if ((await dispatch('table:remove', { id: editing.id }, editContext))?.ok) {
       closeDialog(editor);
       render();

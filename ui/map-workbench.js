@@ -1,4 +1,4 @@
-function createMapWorkbench({ viewport, measurements, getState, getLayout, pointAt, context, dispatch, openDialog, closeDialog, closeTools }) {
+function createMapWorkbench({ viewport, refreshLabels, measurements, getState, getLayout, pointAt, context, dispatch, openDialog, closeDialog, closeTools }) {
   const get = id => document.getElementById(id);
   const bar = document.createElement('div');
   bar.id = 'map-workbench';
@@ -88,6 +88,7 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
   let mode, selection, editingContext, shownZones, shownExtent, shownMode, drawnMap, draft, stopDrag;
   const staticActions = [
     ['tokens', 'open-map-roster', 'Заготовки персонажей', 'people', () => get('open-library').click()],
+    ['scene', 'toggle-master-marks', 'Скрыть метки мастера', 'eye', () => setMarksHidden(!viewport.classList.contains('without-gm-marks'))],
     ['scene', 'map-pin-note-shortcut', 'Метка заметки', 'pin', () => get('pin-map-note').click()],
     ['scene', 'map-scene-shortcut', 'Подготовленные сцены', 'scene', () => get('open-session-scenes').click()],
     ['scene', 'draw-map-zone', 'Нарисовать зону', 'zone', () => setMode('draw')],
@@ -102,6 +103,17 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
     button.dataset.pixelIcon = icon;
     button.onclick = handler;
     controls.get(group).panel.append(button);
+  }
+  const marks = get('toggle-master-marks');
+  marks.title = 'Метки заметок, значки переходов и источники звука. Звук и экран игроков останутся без изменений.';
+  function setMarksHidden(hidden) {
+    if (hidden === viewport.classList.contains('without-gm-marks')) return;
+    viewport.classList.toggle('without-gm-marks', hidden);
+    marks.textContent = hidden ? 'Показать метки мастера' : 'Скрыть метки мастера';
+    const { button } = controls.get('scene');
+    button.dataset.pixelIcon = hidden ? 'eye' : 'scene';
+    button.title = hidden ? 'Метки мастера скрыты. Открой «Сцена», чтобы вернуть их.' : 'Сцена';
+    refreshLabels();
   }
   function setMode(next) {
     stopDrag?.();
@@ -230,5 +242,5 @@ function createMapWorkbench({ viewport, measurements, getState, getLayout, point
   function addSounds(entries) {
     for (const [id, label] of entries) fields.sound.add(new Option(label, id));
   }
-  return { render, pointerDown, closeZone, closeGroup, addSounds };
+  return { render, pointerDown, closeZone, closeGroup, addSounds, setMarksHidden };
 }

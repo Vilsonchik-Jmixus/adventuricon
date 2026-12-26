@@ -38,10 +38,19 @@ function effectsFor(actor, profile) {
     ...(actor.durations?.[id] > 0 ? { rounds: actor.durations[id] } : {})
   }));
 }
-function playerMapActors(actors, shareHealth, aliases) {
-  return actors.map(({ id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, frameManual, visionFeet, initiative, sharedFields }) => ({
-    id, name: aliases?.get(id) ?? name, image, role, effects, tokenSize, tokenFrame, frameManual, visionFeet, initiative,
-    ...(shareHealth && mayShareHp({ role }) ? { hp, maxHp, sharedFields } : {})
-  }));
+function playerMapActors(actors, shareHealth, aliases, cache) {
+  return actors.map(actor => {
+    const { id, name, image, role, effects, hp, maxHp, tokenSize, tokenFrame, frameManual, visionFeet, initiative, sharedFields } = actor;
+    const label = aliases?.get(id) ?? name;
+    const cached = cache?.get(actor);
+    const showHp = !!shareHealth && mayShareHp(actor);
+    if (cached && cached.name === label && Object.hasOwn(cached, 'hp') === showHp) return cached;
+    const publicActor = {
+      id, name: label, image, role, effects, tokenSize, tokenFrame, frameManual, visionFeet, initiative,
+      ...(showHp ? { hp, maxHp, sharedFields } : {})
+    };
+    cache?.set(actor, publicActor);
+    return publicActor;
+  });
 }
 module.exports = { ROLES, CONDITIONS, MANUAL_IDS, roleOf, effectsFor, playerMapActors, revealsFog };

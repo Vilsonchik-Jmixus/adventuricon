@@ -59,17 +59,22 @@ jobs:
       - name: Verify Windows map and story boards
         if: runner.os == 'Windows'
         run: |
-          node tests/map-window-smoke.cjs
-          node tests/scene-smoke.cjs
-          node tests/story-smoke.cjs
-          node tests/welcome-smoke.cjs
-          node tests/session-smoke.cjs
-          node tests/workspace-smoke.cjs
-          node tests/workspace-600-smoke.cjs
-          node tests/browser-zoom-smoke.cjs
-          node tests/campaign-tools-smoke.cjs
-          node tests/workspace-800-smoke.cjs
-          node tests/workspace-900-smoke.cjs
+          foreach ($check in @(
+            'tests/map-window-smoke.cjs',
+            'tests/scene-smoke.cjs',
+            'tests/story-smoke.cjs',
+            'tests/welcome-smoke.cjs',
+            'tests/session-smoke.cjs',
+            'tests/workspace-smoke.cjs',
+            'tests/workspace-600-smoke.cjs',
+            'tests/browser-zoom-smoke.cjs',
+            'tests/campaign-tools-smoke.cjs',
+            'tests/workspace-800-smoke.cjs',
+            'tests/workspace-900-smoke.cjs'
+          )) {
+            node $check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Install native Debian packager
         if: matrix.platform == 'linux' && matrix.arch == 'arm64'
         shell: bash
@@ -89,18 +94,42 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           $env:DM_SCREEN_EXECUTABLE = (Resolve-Path -LiteralPath 'dist/win-unpacked/Адвентурикон.exe').Path
-          node tests/sound-update-smoke.cjs
-          node tests/dice-portals-smoke.cjs
-          node tests/battle-map-smoke.cjs
-          node tests/player-link-smoke.cjs
+          foreach ($check in @(
+            'tests/sound-update-smoke.cjs',
+            'tests/dice-portals-smoke.cjs',
+            'tests/battle-map-smoke.cjs',
+            'tests/player-link-smoke.cjs'
+          )) {
+            node $check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Verify packaged Windows location library, scenes and token shortcuts
         if: runner.os == 'Windows'
         run: |
           $env:DM_SCREEN_EXECUTABLE = (Resolve-Path -LiteralPath 'dist/win-unpacked/Адвентурикон.exe').Path
-          node tests/location-library-smoke.cjs
-          node tests/adventuricon-1000-smoke.cjs
-          node tests/adventuricon-1100-smoke.cjs
-          node tests/rubikon-smoke.cjs
+          foreach ($check in @(
+            'tests/location-library-smoke.cjs',
+            'tests/adventuricon-1000-smoke.cjs',
+            'tests/adventuricon-1100-smoke.cjs',
+            'tests/rubikon-smoke.cjs'
+          )) {
+            node $check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Verify packaged Windows book, sound, party and checkpoints
+        if: runner.os == 'Windows'
+        run: |
+          $env:DM_SCREEN_EXECUTABLE = (Resolve-Path -LiteralPath 'dist/win-unpacked/Адвентурикон.exe').Path
+          foreach ($check in @(
+            'tests/book-smoke.cjs',
+            'tests/battlemaps-smoke.cjs',
+            'tests/map-audio-smoke.cjs',
+            'tests/expedition-smoke.cjs',
+            'tests/readiness-smoke.cjs'
+          )) {
+            node $check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Verify packaged Linux desktop
         if: runner.os == 'Linux'
         shell: bash
@@ -116,6 +145,8 @@ jobs:
             node tests/browser-zoom-smoke.cjs
             node tests/campaign-tools-smoke.cjs
             node tests/player-link-smoke.cjs
+            node tests/expedition-smoke.cjs
+            node tests/readiness-smoke.cjs
           '
       - name: Verify packaged macOS desktop
         if: runner.os == 'macOS'
@@ -134,6 +165,8 @@ jobs:
           node tests/story-smoke.cjs
           node tests/browser-zoom-smoke.cjs
           node tests/campaign-tools-smoke.cjs
+          node tests/expedition-smoke.cjs
+          node tests/readiness-smoke.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
@@ -218,8 +251,10 @@ jobs:
             target="$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)"
             test "$target" = "$RELEASE_COMMIT"
           else
+            notes=(--generate-notes)
+            if [[ -s "../docs/releases/$version.md" ]]; then notes=(--notes-file "../docs/releases/$version.md"); fi
             gh release create "$tag" --verify-tag --draft --target "$RELEASE_COMMIT" \
-              --title "Адвентурикон $version" --generate-notes
+              --title "Адвентурикон $version" "${notes[@]}"
           fi
           gh release upload "$tag" "${installers[@]}" "${updates[@]}" SHA256SUMS
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent; then

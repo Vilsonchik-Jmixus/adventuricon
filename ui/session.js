@@ -1,4 +1,4 @@
-function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDialog, closeDialog, askText, showNote,
+function createSessionTools({ openParty, openCheckpoints, checkCampaign, openPage, getState, getCampaigns, dispatch, campaign, openDialog, closeDialog, askText, showNote,
   present, imageURL, assetURL, previewMap }) {
   const get = id => document.getElementById(id);
   const campaignDialog = get('campaign-dialog'), scenesDialog = get('session-scenes');
@@ -50,6 +50,83 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     }
   }
   get('open-campaigns').onclick = () => { renderCampaigns(); openDialog(campaignDialog.id); };
+  const checkDialog = get('campaign-check-dialog'), report = get('campaign-check-status');
+  const metrics = get('campaign-check-metrics'), issues = get('campaign-check-list'), again = get('campaign-check-refresh');
+  let checkId = 0;
+  async function check() {
+    const expectedCampaignId = getCampaigns().active;
+    const revision = ++checkId;
+    again.disabled = true;
+    report.textContent = 'Проверяем кампанию…';
+    metrics.replaceChildren();
+    issues.replaceChildren();
+    const response = await checkCampaign({ expectedCampaignId });
+    if (revision !== checkId || !checkDialog.open || expectedCampaignId !== getCampaigns().active) return;
+    again.disabled = false;
+    if (!response.ok) { report.textContent = response.error; return; }
+    const result = response.report;
+    report.textContent = result.count ? 'Замечания · ' + result.count : 'Пропавших файлов и ссылок не найдено';
+    for (const [title, key] of [['Сцены', 'scenes'], ['Страницы', 'pages'], ['Ссылки', 'references'], ['Файлы', 'files']]) {
+      const field = document.createElement('span'), number = document.createElement('strong');
+      number.textContent = result[key];
+      field.append(number, title);
+      metrics.append(field);
+    }
+    for (const issue of result.issues) {
+      const row = document.createElement('div'), label = document.createElement('div'), title = document.createElement('strong');
+      title.textContent = issue.title;
+      label.append(title, document.createElement('br'), issue.message);
+      row.append(label);
+      if (issue.asset) {
+        const replace = document.createElement('button');
+        const detail = document.createElement('small');
+        detail.textContent = issue.uses === 1 ? 'Выбери файл с компьютера.' :
+          'Выбранный файл заменит сразу все вхождения (' + issue.uses + ').';
+        label.append(detail);
+        replace.type = 'button';
+        replace.dataset.pixelIcon = 'folder';
+        replace.textContent = 'Найти файл';
+        replace.title = 'Добавить файл с компьютера во все места этой кампании, где он пропал';
+        replace.onclick = async () => {
+          const message = report.textContent;
+          again.disabled = true;
+          issues.inert = true;
+          report.textContent = 'Ищем файл для «' + issue.title + '»…';
+          try {
+            const response = await campaign({ action: 'repair-media', id: issue.asset, uses: issue.uses, expectedCampaignId });
+            if (!checkDialog.open || revision !== checkId) return;
+            if (response.canceled) report.textContent = message;
+            else if (!response.ok) report.textContent = response.error;
+            else await check();
+          } finally {
+            issues.inert = false;
+            again.disabled = false;
+          }
+        };
+        row.append(replace);
+      }
+      if (issue.kind) {
+        const fix = document.createElement('button');
+        fix.type = 'button';
+        fix.dataset.pixelIcon = 'pen';
+        fix.textContent = 'Открыть';
+        fix.onclick = () => {
+          closeDialog(checkDialog);
+          if (campaignDialog.open) closeDialog(campaignDialog);
+          if (issue.kind === 'page') return openPage(issue.id);
+          if (issue.kind === 'note') return showNote(issue.id);
+          const entry = getState().scenes.find(item => item.id === issue.id);
+          if (entry) editScene(entry);
+        };
+        row.append(fix);
+      }
+      issues.append(row);
+    }
+    if (result.issues.length < result.count) issues.append('Показаны первые ' + result.issues.length + ' замечаний.');
+  }
+  get('open-campaign-check').onclick = () => { openDialog(checkDialog.id); check(); };
+  again.onclick = check;
+  get('campaign-check-save').onclick = () => { closeDialog(checkDialog); openCheckpoints(); };
   campaignSelect.onchange = () => changeCampaign('select', { id: campaignSelect.value });
   for (const action of ['create', 'rename']) get('campaign-' + action).onclick = () => {
     const { profiles, active } = getCampaigns();
@@ -165,7 +242,11 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     }
   };
   function selectedShow() {
-    return activeShow && activeShow.campaign === getCampaigns().active && getState().scenes.find(entry => entry.id === activeShow.id);
+    if (!activeShow || activeShow.campaign !== getCampaigns().active) return null;
+    const scene = getState().scenes.find(entry => entry.id === activeShow.id);
+    // Keep cue numbers stable during a running show. Deleted pictures are
+    // skipped in place. A restart picks up the cleaned list.
+    return scene && { ...scene, showQueue: activeShow.queue };
   }
   function nextShowItem(entry, state) {
     const queue = entry?.showQueue ?? [];
@@ -210,7 +291,11 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     try { if (await present(next.ref) && activeShow === current) current.step = next.index + 1; }
     finally { presenting = false; renderPresentationQueue(); }
   };
-  get('restart-scene-show').onclick = () => { if (activeShow) activeShow.step = 0; renderPresentationQueue(); };
+  get('restart-scene-show').onclick = () => {
+    const entry = selectedShow() && getState().scenes.find(scene => scene.id === activeShow.id);
+    if (entry) activeShow = { ...activeShow, queue: entry.showQueue, step: 0 };
+    renderPresentationQueue();
+  };
   get('return-scene-map').onclick = () => present({ source: 'map' });
 
   function editScene(entry) {
@@ -262,7 +347,18 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
       edit.dataset.pixelIcon = 'pen';
       edit.setAttribute('aria-label', 'Изменить сцену ' + entry.title);
       edit.onclick = () => editScene(entry);
-      row.append(title, edit);
+      row.append(title);
+      if (entry.battleId && entry.battleId !== state.activeBattleId && state.combatants.some(actor => actor.role === 'player' || actor.role === 'ally')) {
+        const party = document.createElement('button');
+        party.type = 'button';
+        party.className = 'scene-party';
+        party.textContent = 'С отрядом';
+        party.dataset.pixelIcon = 'people';
+        party.title = 'Перенести героев из текущего боя и открыть сцену «' + entry.title + '»';
+        party.onclick = () => openParty(entry);
+        row.append(party);
+      }
+      row.append(edit);
       return row;
     }));
   }
@@ -273,7 +369,7 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
   function sceneOpened(entry) {
     if (!entry) return;
     if (scenesDialog.open) closeDialog(scenesDialog);
-    activeShow = { id: entry.id, campaign: getCampaigns().active, step: 0 };
+    activeShow = { id: entry.id, campaign: getCampaigns().active, step: 0, queue: entry.showQueue };
     renderPresentationQueue();
     if (entry.noteId) showNote(entry.noteId);
   }
@@ -315,12 +411,15 @@ function createSessionTools({ getState, getCampaigns, dispatch, campaign, openDi
     const { title, mapId, battleId, trackId, noteId } = Object.fromEntries(data);
     const ready = Object.fromEntries(readyKeys.map(key => [key, data.has('ready-' + key)]));
     if (!(await dispatch('scene:save', { title, mapId, battleId, trackId, noteId, sound, ready, showQueue: draftQueue, id: editingScene }))?.ok) return;
+    if (editingScene && selectedShow()?.id === editingScene && JSON.stringify(activeShow.queue) !== JSON.stringify(draftQueue)) {
+      get('restart-scene-show').click();
+    }
     closeDialog(sceneEditor);
     renderScenes();
     openDialog(scenesDialog.id);
   };
   get('delete-session-scene').onclick = async () => {
-    if (!confirm('Удалить эту сцену?') || !(await dispatch('scene:remove', { id: editingScene }))?.ok) return;
+    if (!await askConfirmation('Удалить сцену? Карта, бой и материалы останутся в кампании.') || !(await dispatch('scene:remove', { id: editingScene }))?.ok) return;
     closeDialog(sceneEditor);
     renderScenes();
     openDialog(scenesDialog.id);

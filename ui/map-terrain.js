@@ -625,9 +625,9 @@ function createMapTerrain({ getState, getLayout, getPoint, dispatch, redraw, exp
   get('edit-map-item').onclick = () => editItem(getState().terrain.find(item => item.id === selected));
   get('create-map-portal').onclick = () => editPortal?.();
   get('edit-map-portal').onclick = () => editPortal?.(getState().terrain.find(item => item.id === selected));
-  get('fog-reset').onclick = () => {
+  get('fog-reset').onclick = async () => {
     const expectedMapId = getState().activeMapId;
-    if (confirm('Скрыть исследованные области этой карты? Текущий обзор жетонов сохранится.')) {
+    if (await askConfirmation('Исследованные области снова скроются. Текущий обзор жетонов сохранится.', 'Сбросить туман', 'fog')) {
       dispatch('fog:reset', {}, { expectedMapId });
     }
   };

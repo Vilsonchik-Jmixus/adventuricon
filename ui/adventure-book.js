@@ -26,13 +26,16 @@ function initAdventureBook() {
       <section class="ab-index ab-paper">
         <div class="ab-kicker">◆ &nbsp; Книга приключения &nbsp; ◆</div>
         <input id="ab-title" aria-label="Название книги" maxlength="120" placeholder="Моё приключение">
-        <div class="ab-search"><input type="search" id="ab-search" aria-label="Найти в книге" placeholder="Поиск по книге…"></div>
+        <div class="ab-search"><input type="search" id="ab-search" maxlength="160" aria-label="Найти в книге" placeholder="Поиск по книге…">
+          <button id="ab-only-pinned" aria-pressed="false" title="Показать только страницы с закладкой">★ Закладки</button>
+        </div>
         <div class="ab-line"><strong>Оглавление</strong><button id="ab-add">＋ Страница</button></div>
         <nav id="ab-contents" aria-label="Оглавление"></nav>
         ${landscape}
       </section>
       <section class="ab-leaf ab-paper">
         <div class="ab-line ab-top"><span id="ab-status" role="status"></span>
+          <button id="ab-pin" aria-label="Поставить закладку" aria-pressed="false">☆</button>
           <button id="ab-mode"></button><button id="ab-close" aria-label="Закрыть книгу" title="Закрыть книгу · Esc">✕</button>
         </div>
         <div class="ab-line" id="ab-bar" role="group" aria-label="Оформление текста">
@@ -46,6 +49,10 @@ function initAdventureBook() {
           <input id="ab-page-title" aria-label="Заголовок страницы" placeholder="Название главы" maxlength="120">
           <div id="ab-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Текст страницы" spellcheck="true"></div>
           <div id="ab-hint">Начни писать здесь. Вставь иллюстрацию через Ctrl+V или выдели фразу и добавь ссылку на сцену, бой или персонажа.</div>
+        </div>
+        <div class="ab-line ab-trail" hidden>
+          <button id="ab-back" hidden>↶ К ссылке</button>
+          <button id="ab-return-map" hidden>Вернуть карту игрокам</button>
         </div>
         <div class="ab-line ab-nav"><button id="ab-prev" aria-label="Предыдущая страница">← Назад</button>
           <span id="ab-number"></span><button id="ab-next" aria-label="Следующая страница">Далее →</button>
@@ -68,6 +75,14 @@ function initAdventureBook() {
   const kinds = { scene: 'Сцена', map: 'Карта', battle: 'Бой', actor: 'Участник боя', template: 'Заготовка', note: 'Заметка', page: 'Страница', track: 'Музыка' };
   let book, campaign, references, at = 0, editing, selection, lastChange, pending = 0, invalid = false;
   const page = () => book.pages[at];
+  const trail = [];
+  let pinnedOnly = false;
+  const pin = $('ab-pin'), onlyPinned = $('ab-only-pinned');
+  const searchable = new WeakMap();
+  function pageText(item) {
+    if (!searchable.has(item.runs)) searchable.set(item.runs, normalize(item.runs.map(run => run.text ?? ' ').join('')));
+    return searchable.get(item.runs);
+  }
   const titleOf = (item, index) => item.title.trim() || 'Страница ' + (index + 1);
   const normalize = value => value.toLowerCase().replaceAll('ё', 'е');
   const reduced = () => document.documentElement.hasAttribute('data-reduced-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -86,7 +101,7 @@ function initAdventureBook() {
   function showPicker(title) {
     $('ab-heading').textContent = title;
     choices.replaceChildren();
-    openDialog('ab-picker');
+    if (!picker.open) openDialog('ab-picker');
   }
   function save(change) {
     const serial = ++pending;
@@ -102,22 +117,71 @@ function initAdventureBook() {
     if (lastChange) await lastChange;
     return !invalid && dialog.open && campaignId === campaign;
   }
+  const terms = () => [...new Set(normalize(search.value.trim()).split(/\s+/).filter(Boolean))];
   function index() {
-    const query = normalize(search.value.trim());
+    const words = terms();
+    onlyPinned.setAttribute('aria-pressed', String(pinnedOnly));
+    pin.setAttribute('aria-pressed', String(!!page().pinned));
+    pin.textContent = page().pinned ? '★' : '☆';
+    pin.title = page().pinned ? 'Убрать закладку' : 'Поставить закладку';
+    pin.setAttribute('aria-label', pin.title);
     const fragment = document.createDocumentFragment();
     book.pages.forEach((item, i) => {
       const name = titleOf(item, i);
-      if (query && !normalize(name).includes(query) && !normalize(item.runs.map(run => run.text).join('')).includes(query)) return;
+      if (pinnedOnly && !item.pinned) return;
+      if (words.some(word => !normalize(name).includes(word) && !pageText(item).includes(word))) return;
       const entry = button('', () => turn(i), fragment);
       const number = document.createElement('small'), label = document.createElement('span');
       number.textContent = (i + 1).toString().padStart(2, '0');
       label.textContent = name;
       entry.title = name;
       entry.append(number, label);
+      if (item.pinned) {
+        const star = document.createElement('small');
+        star.textContent = '★';
+        star.title = 'Закладка';
+        entry.append(star);
+      }
       if (i === at) entry.setAttribute('aria-current', 'page');
     });
-    if (!fragment.childElementCount) fragment.append('По запросу ничего не найдено');
+    if (!fragment.childElementCount) fragment.append(pinnedOnly && !words.length ? 'Поставь закладку кнопкой ☆ рядом с заголовком страницы.' : 'По запросу ничего не найдено');
     contents.replaceChildren(fragment);
+  }
+  // Highlight the actual text nodes. Marks never become part of the saved manuscript.
+  function highlight(jump = false) {
+    if (!CSS.highlights) return;
+    CSS.highlights.delete('ab-match');
+    const words = terms();
+    if (editing || !words.length || !dialog.open) return;
+    const marks = new Highlight();
+    const nodes = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    let node, first;
+    while ((node = nodes.nextNode()) && marks.size < 500) {
+      const value = normalize(node.data);
+      for (const word of words) {
+        let start = 0;
+        while ((start = value.indexOf(word, start)) >= 0 && marks.size < 500) {
+          const range = new Range();
+          range.setStart(node, start);
+          range.setEnd(node, start + word.length);
+          if (!first || range.compareBoundaryPoints(Range.START_TO_START, first) < 0) first = range;
+          marks.add(range);
+          start += word.length;
+        }
+      }
+    }
+    CSS.highlights.set('ab-match', marks);
+    if (jump && first) requestAnimationFrame(() => {
+      if (!dialog.open || editing || !editor.contains(first.startContainer)) return;
+      const rect = first.getBoundingClientRect(), box = text.getBoundingClientRect();
+      if (rect.top < box.top || rect.bottom > box.bottom) text.scrollTop += rect.top - box.top - box.height / 3;
+    });
+  }
+  function navigation() {
+    const back = $('ab-back'), map = $('ab-return-map');
+    back.hidden = !trail.length;
+    map.hidden = presentation?.source !== 'book';
+    back.parentElement.hidden = back.hidden && map.hidden;
   }
   function mode(value) {
     editing = value;
@@ -128,6 +192,7 @@ function initAdventureBook() {
     editor.contentEditable = String(value);
     bookTitle.readOnly = pageTitle.readOnly = !value;
     hint();
+    highlight();
   }
   function hint() {
     $('ab-hint').hidden = !editing || !!editor.textContent || !!editor.querySelector('img');
@@ -136,7 +201,9 @@ function initAdventureBook() {
     if (run.image) {
       const image = document.createElement('img');
       image.alt = 'Иллюстрация';
-      image.title = 'Увеличить иллюстрацию';
+      image.title = 'Увеличить или показать игрокам';
+      image.tabIndex = 0;
+      image.setAttribute('role', 'button');
       image.src = assetURL(run.image);
       image.loading = 'lazy';
       image.dataset.asset = run.image;
@@ -151,7 +218,10 @@ function initAdventureBook() {
       if (run.parentId) a.dataset.parentId = run.parentId;
       a.contentEditable = 'false';
       a.draggable = false;
-      a.title = kinds[run.kind] + ' · Открыть';
+      const ok = run.kind === 'page' ? book.pages.some(item => item.id === run.id)
+        : references.some(item => item.id === run.id && item.kind === run.kind && item.parentId === run.parentId);
+      a.title = ok ? kinds[run.kind] + ' · Открыть' : 'Цель удалена. Нажми, чтобы заменить ссылку';
+      a.classList.toggle('ab-broken', !ok);
       a.textContent = run.text;
       return a;
     }
@@ -174,6 +244,8 @@ function initAdventureBook() {
     $('ab-next').disabled = at === book.pages.length - 1;
     $('ab-number').textContent = '◆  ' + (at + 1) + ' / ' + book.pages.length + '  ◆';
     index();
+    navigation();
+    highlight(true);
     contents.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }
   // Never persist pasted markup. Normalize Chromium's block wrappers and
@@ -285,6 +357,7 @@ function initAdventureBook() {
       at = to;
     }
     search.value = '';
+    pinnedOnly = false;
     paint();
     if (action === 'insert') pageTitle.focus();
   }
@@ -299,9 +372,9 @@ function initAdventureBook() {
       button('Удалить', () => act('remove'), choices);
     }, choices).disabled = book.pages.length === 1;
   }
-  function chooseLink() {
-    const selected = selection?.toString().trim();
-    showPicker('Вставить ссылку');
+  function chooseLink(replace) {
+    const selected = replace?.textContent ?? selection?.toString().trim();
+    showPicker(replace ? 'Заменить ссылку' : 'Вставить ссылку');
     const caption = document.createElement('input'), type = document.createElement('select');
     caption.setAttribute('aria-label', 'Текст ссылки');
     caption.placeholder = 'Текст ссылки или название цели';
@@ -314,6 +387,7 @@ function initAdventureBook() {
     type.setAttribute('aria-label', 'Вид ссылки');
     type.add(new Option('Все разделы', ''));
     for (const [value, title] of Object.entries(kinds)) type.add(new Option(title, value));
+    if (replace) type.value = replace.dataset.kind;
     const rows = document.createElement('div');
     rows.className = 'ab-targets';
     const all = [...references, ...book.pages.flatMap((item, i) =>
@@ -326,7 +400,13 @@ function initAdventureBook() {
         if (query && !normalize(item.title + ' ' + (item.detail || '')).includes(query)) continue;
         const control = button('', () => {
           closeDialog(picker);
-          insert({ ...item, text: caption.value.trim() || item.title });
+          const run = { ...item, text: caption.value.trim() || item.title };
+          if (replace) {
+            if (!editor.contains(replace) || !dialog.open) return;
+            replace.replaceWith(fragment(run));
+            selection = null;
+            write();
+          } else insert(run);
         }, rows);
         const tag = document.createElement('small');
         tag.textContent = kinds[item.kind] + (item.detail ? ' · ' + item.detail : '');
@@ -344,7 +424,13 @@ function initAdventureBook() {
     const missing = () => message('Запись удалена. Выбери новую ссылку.', true);
     if (kind === 'page') {
       const i = book.pages.findIndex(item => item.id === id);
-      return i < 0 ? missing() : turn(i);
+      if (i < 0) return missing();
+      if (i !== at) {
+        trail.push({ id: page().id, top: text.scrollTop });
+        if (trail.length > 100) trail.shift();
+        return turn(i);
+      }
+      return;
     }
     if (!references.some(item => item.kind === kind && item.id === id && item.parentId === parentId)) return missing();
     if (kind === 'track') {
@@ -374,11 +460,35 @@ function initAdventureBook() {
   function inspect(element) {
     const image = element.matches('img');
     showPicker(image ? 'Иллюстрация' : element.textContent);
-    if (image) choices.append(element.cloneNode());
-    else button('Открыть · ' + kinds[element.dataset.kind], () => {
-      closeDialog(picker);
-      follow(element.dataset);
-    }, choices);
+    if (image) {
+      const preview = element.cloneNode();
+      preview.loading = 'eager';
+      choices.append(preview);
+      const show = button('Показать игрокам', async () => {
+        if (!await ready()) return;
+        show.disabled = true;
+        const ok = await presentImage({ source: 'book', id: element.dataset.asset });
+        show.disabled = false;
+        if (ok) { closeDialog(picker); navigation(); }
+      }, choices);
+      show.id = 'ab-show-image';
+      show.className = 'primary-button';
+      show.dataset.pixelIcon = 'image';
+    } else {
+      const broken = element.classList.contains('ab-broken');
+      if (broken) {
+        message('Запись удалена. Выбери новую ссылку.', true);
+        choices.append('Связанная запись удалена. Можно выбрать новую цель и сохранить подпись.');
+      }
+      else button('Открыть · ' + kinds[element.dataset.kind], () => {
+        closeDialog(picker);
+        follow(element.dataset);
+      }, choices);
+      button('Заменить ссылку', () => {
+        if (!editing) mode(true);
+        chooseLink(element);
+      }, choices).id = 'ab-relink';
+    }
     if (!editing) return;
     button(image ? 'Убрать со страницы' : 'Убрать ссылку, оставить текст', () => {
       closeDialog(picker);
@@ -390,28 +500,58 @@ function initAdventureBook() {
     }, choices);
   }
 
-  $('adventure-book').onclick = async () => {
+  async function open(id, query = '') {
     const expectedCampaignId = campaignId;
     const result = await api.adventureBook({ action: 'open', expectedCampaignId });
     if (!result.ok) return toast(result.error);
     if (dialog.open || expectedCampaignId !== campaignId) return;
     campaign = expectedCampaignId;
     book = result.book;
-    at = book.pages.findIndex(item => item.id === book.current);
+    at = book.pages.findIndex(item => item.id === (id ?? book.current));
+    if (at < 0) return toast('Страница больше не существует');
+    trail.length = 0;
+    pinnedOnly = false;
     references = result.references;
     pending++;
     lastChange = null;
     invalid = false;
     message('Автосохранение');
     bookTitle.value = book.title;
-    search.value = '';
+    search.value = query;
     mode(!page().runs.length);
     paint();
     openDialog(dialog.id);
+    if (id && book.current !== id) save({ action: 'select', id });
+    highlight(true);
     soundTools.playBook(true);
     $('ab-mode').focus({ preventScroll: true });
     contents.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }
+  $('adventure-book').onclick = () => open();
+  onlyPinned.onclick = () => { pinnedOnly = !pinnedOnly; index(); };
+  pin.onclick = async () => {
+    if (!await ready()) return;
+    const target = page();
+    pin.disabled = true;
+    const response = await save({ action: 'pin', id: target.id });
+    pin.disabled = false;
+    if (response.ok && dialog.open) { target.pinned = !target.pinned; index(); }
+    else if (!response.ok) invalid = false;
   };
+  $('ab-back').onclick = async () => {
+    if (!await ready()) return;
+    while (trail.length) {
+      const { id, top } = trail.pop();
+      const next = book.pages.findIndex(item => item.id === id);
+      if (next < 0) continue;
+      await turn(next);
+      text.scrollTop = top;
+      break;
+    }
+    navigation();
+  };
+  $('ab-return-map').onclick = async () => { await presentImage({ source: 'map' }); navigation(); };
+  dialog.addEventListener('presentationchange', navigation);
   $('ab-cancel').onclick = () => closeDialog(picker);
   $('ab-close').onclick = async () => { if (await ready()) closeDialog(dialog); };
   dialog.oncancel = event => { event.preventDefault(); $('ab-close').click(); };
@@ -421,17 +561,18 @@ function initAdventureBook() {
     editor.replaceChildren();
     contents.replaceChildren();
     stack.querySelector('.ab-flip')?.remove();
+    CSS.highlights?.delete('ab-match');
     references = book = null;
   };
   picker.onclose = () => { syncRemoteBounds(); choices.replaceChildren(); };
   $('ab-mode').onclick = () => mode(!editing);
   $('ab-more').onclick = more;
-  $('ab-link').onclick = chooseLink;
+  $('ab-link').onclick = () => chooseLink();
   $('ab-image').onclick = () => importImage(api.importFile('image'));
   $('ab-add').onclick = () => changePage('insert');
   $('ab-prev').onclick = () => turn(at - 1);
   $('ab-next').onclick = () => turn(at + 1);
-  search.oninput = index;
+  search.oninput = () => { index(); highlight(); };
   editor.oninput = pageTitle.oninput = bookTitle.oninput = write;
   document.addEventListener('selectionchange', () => { if (dialog.open && !picker.open) rememberSelection(); });
   $('ab-bar').onmousedown = event => { event.preventDefault(); rememberSelection(); };
@@ -442,8 +583,14 @@ function initAdventureBook() {
     const target = event.target.closest('a[data-kind],img[data-asset]');
     if (!target) return;
     event.preventDefault();
-    if (target.tagName === 'A' && (!editing || event.ctrlKey || event.metaKey)) follow(target.dataset);
+    if (target.tagName === 'A' && !target.classList.contains('ab-broken') && (!editing || event.ctrlKey || event.metaKey)) follow(target.dataset);
     else inspect(target);
+  };
+  editor.onkeydown = event => {
+    if (event.target.matches('img[data-asset]') && ['Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      inspect(event.target);
+    }
   };
   editor.onpaste = event => {
     event.preventDefault();
@@ -470,4 +617,5 @@ function initAdventureBook() {
       turn(at + (event.key === 'ArrowLeft' ? -1 : 1));
     }
   };
+  return open;
 }

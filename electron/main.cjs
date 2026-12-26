@@ -17,9 +17,13 @@ const { createCampaignStore, writeJSON, assetPattern } = require('./campaigns.cj
 const { createDesktopSettings, modes: startupModes, combatDensities, musicModes, bitrate: mp3Bitrate, exportedName } = require('./desktop-settings.cjs');
 const { createCampaignWriter } = require('./campaign-writer.cjs');
 const { createThumbnails } = require('./thumbnails.cjs');
-const { rememberMapAction, rememberTravel, undoMapAction } = require('./map-history.cjs');
+const { rememberMapAction, rememberTravel, undoMapAction, inverseMapAction } = require('./map-history.cjs');
 const { defaults: shortcutDefaults, validateShortcuts, restoreShortcuts, matchShortcut } = require('../ui/shortcuts.js');
 const { searchCampaign } = require('./campaign-search.cjs');
+const StatePatch = require('../ui/state-patch.js');
+const { inspectCampaign } = require('./campaign-check.cjs');
+const { replaceMedia, imageFile } = require('./media-repair.cjs');
+const { partyPreview } = require('./party.cjs');
 const { readBook, editBook, bookReferences } = require('./adventure-book.cjs');
 const { pads, preferenceDefaults, padShortcut, moveSound } = require('../ui/sound-library.js');
 const { audioResponse } = require('./audio-response.cjs');
@@ -82,15 +86,28 @@ function saveSoundPreferences(next) {
 }
 const windows = new Map(), remotes = new Map(), sleepingSites = new Map(), windowSnapshots = new WeakMap();
 const publicActors = new WeakMap();
+const actorProjections = [new WeakMap(), new WeakMap()];
 let mainWindow, state, store, assets, quitting = false, downloadProcess = null;
 let campaigns, campaignBusy = false;
+const campaignOperations = new Set();
+const normalizedBooks = new WeakSet();
 let desktopSettings;
 let closingForSave = false, didFlushOnQuit = false;
 const campaignWriter = createCampaignWriter(error => {
   console.warn('Не удалось сохранить кампанию:', error.message);
   sendAll('status', { scope: 'save-failed', text: 'Не удалось сохранить кампанию. Проверь свободное место и доступ к папке данных.' });
 });
-const mapHistory = new Map();
+const mapHistory = new Map(), mapFuture = new Map();
+function recordMapStep(stack, mapId, entry) {
+  stack.set(mapId, [...(stack.get(mapId) ?? []), entry].slice(-30));
+}
+function discardFuture(mapId) {
+  mapFuture.delete(mapId);
+  // A portal is a single edit spanning two boards.
+  for (const [id, entries] of mapFuture) {
+    if (entries.some(step => step.from === mapId)) mapFuture.delete(id);
+  }
+}
 let updateStatus = app.isPackaged && !canAutoUpdate
   ? { scope: 'update', phase: 'releases', text: 'Версии на GitHub ↗' }
   : { scope: 'update', phase: 'idle', text: 'Обновления' };
@@ -122,7 +139,11 @@ function localSender(event) {
   if (!url.startsWith('dm://app/') || !BrowserWindow.fromWebContents(event.sender)) throw new Error('Недопустимый источник');
 }
 function sendAll(channel, payload) {
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents.getURL().startsWith('dm://app/')) w.webContents.send(channel, payload);
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed() || !w.webContents.getURL().startsWith('dm://app/')) continue;
+    if (playerSurface(w.webContents) && payload.scope !== 'appearance-theme') continue;
+    w.webContents.send(channel, payload);
+  }
 }
 const playerSurface = owner => ['map', 'preview', 'lan'].some(id => windows.get(id)?.webContents === owner);
 let playerLink, playerLinkStarting = false;
@@ -141,16 +162,34 @@ function playerFrame() {
 function syncPlayerFrame() {
   windows.get('preview')?.webContents.send('status', { scope: 'player-frame', frame: playerFrame() });
 }
+let recentCache;
+function recentFor(view) {
+  const sources = [recentImages, view.gallery, view.battlePortraits, state.adventureBook?.pages];
+  if (!recentCache || sources.some((entry, i) => entry !== recentCache.sources[i])) {
+    recentCache = { sources, images: recentImages.map(resolveImage).filter(Boolean) };
+  }
+  return recentCache.images;
+}
 function resolveImage(ref) {
   if (!ref) return null;
+  if (ref.source === 'book') {
+    const found = state.adventureBook?.pages?.some(page => page.runs?.some(run => run?.image === ref.id));
+    return found && assetPattern.test(ref.id) ? { source: 'book', id: ref.id, title: 'Иллюстрация', image: ref.id } : null;
+  }
   if (ref.source === 'location') {
     const scene = Locations.get(ref.id);
     return scene ? { ...ref, image: scene.image, title: scene.title } : null;
   }
   const item = ref.source === 'gallery'
     ? state.gallery.find(entry => entry.id === ref.id)
-    : state.battles.flatMap(battle => battle.combatants).find(entry => entry.id === ref.id);
+    : findPortrait(ref.id);
   return item?.image ? { ...ref, image: item.image, title: item.title ?? item.name } : null;
+}
+function findPortrait(id) {
+  for (const battle of state.battles) {
+    const actor = battle.combatants.find(entry => entry.id === id);
+    if (actor) return actor;
+  }
 }
 const publicRules = new WeakMap();
 const publicPortraits = new WeakMap();
@@ -160,19 +199,19 @@ function windowState(owner, view = activeView(state)) {
     if (!publicRules.has(view.rules)) publicRules.set(view.rules, { unit: view.rules.unit, cell: view.rules.cell, health: view.rules.health });
     const shareHealth = view.map.playerHealth !== false;
     const { tokens, roster } = playerTokens(view.tokens, view.map.tokenNames);
-    const { hidden, aliases } = roster;
+    const { visibleIds, aliases } = roster;
     let actors = publicActors.get(view.mapCombatants);
     if (!actors) { actors = new WeakMap(); publicActors.set(view.mapCombatants, actors); }
     if (!actors.has(roster)) {
-      const visible = view.mapCombatants.filter(actor => !hidden.has(actor.id));
-      actors.set(roster, [playerMapActors(visible, false, aliases), playerMapActors(visible, true, aliases)]);
+      const visible = view.mapCombatants.filter(actor => visibleIds.has(actor.id));
+      actors.set(roster, actorProjections.map((cache, i) => playerMapActors(visible, !!i, aliases, cache)));
     }
     return {
       state: { activeMapId: view.activeMapId, map: view.map, tokens, rules: publicRules.get(view.rules),
         mapCombatants: actors.get(roster)[Number(shareHealth)],
         visionOrigins: view.visionOrigins, round: view.turn ? view.round : null,
-        order: publicTurnOrder(view.order, tokens), nextTurn: hidden.has(view.nextTurn) ? null : view.nextTurn,
-        terrain: playerTerrain(view.terrain), drawings: view.drawings, templates: view.templates, fog: view.fog, turn: hidden.has(view.turn) ? null : view.turn },
+        order: publicTurnOrder(view.order, visibleIds), nextTurn: visibleIds.has(view.nextTurn) ? view.nextTurn : null,
+        terrain: playerTerrain(view.terrain), drawings: view.drawings, templates: view.templates, fog: view.fog, turn: visibleIds.has(view.turn) ? view.turn : null },
       detached: ['map'], presentation: publicPortraits.get(presentation) ?? presentation, recentImages: [],
       mapCamera, campaignId: campaigns.index.active, playerBlackout, playerFrame: playerFrame()
     };
@@ -180,26 +219,27 @@ function windowState(owner, view = activeView(state)) {
   return {
     state: view, detached: [...windows.keys()], presentation, playerBlackout, campaignId: campaigns.index.active,
     campaigns: campaigns.index.profiles, canUndoMap: !!mapHistory.get(state.activeMapId)?.length,
-    recentImages: recentImages.map(resolveImage).filter(Boolean), mapCamera
+    canRedoMap: !!mapFuture.get(state.activeMapId)?.length,
+    recentImages: recentFor(view), mapCamera
   };
 }
 let lastPublicOrder;
-function publicTurnOrder(order, tokens) {
-  if (lastPublicOrder?.order === order && lastPublicOrder.tokens === tokens) return lastPublicOrder.visible;
-  const visibleIds = new Set(tokens.map(token => token.combatantId));
+function publicTurnOrder(order, visibleIds) {
+  if (lastPublicOrder?.order === order && lastPublicOrder.visibleIds === visibleIds) return lastPublicOrder.visible;
   const visible = order.filter(id => visibleIds.has(id));
-  lastPublicOrder = { order, tokens, visible };
+  lastPublicOrder = { order, visibleIds, visible };
   return visible;
 }
-let lastTokenProjection = { roster: { hidden: new Set(), aliases: new Map() }, tokens: [] };
+let lastTokenProjection = { roster: { visibleIds: new Set(), aliases: new Map() }, tokens: [] };
 const unnamedTokens = new WeakMap();
 function playerTokens(tokens, nameMode = 'always') {
   const previous = lastTokenProjection;
   if (previous.source === tokens && previous.nameMode === nameMode) return previous;
-  const hidden = new Set(), aliases = new Map(), visible = [];
+  const visibleIds = new Set(), aliases = new Map(), visible = [];
   for (const token of tokens) {
     const id = token.combatantId;
-    if (token.hidden) { hidden.add(id); continue; }
+    if (token.hidden) continue;
+    visibleIds.add(id);
     // The turn queue and portrait initials must use the same public name as the map.
     const named = (token.nameDisplay ?? nameMode) === 'always';
     if (!named || token.nameText) aliases.set(id, named ? token.nameText : '?');
@@ -213,10 +253,10 @@ function playerTokens(tokens, nameMode = 'always') {
   }
   // Keep the roster stable when only positions, elevations or styling changed.
   const old = previous.roster;
-  const sameRoster = hidden.size === old.hidden.size && [...hidden].every(id => old.hidden.has(id)) &&
+  const sameRoster = visibleIds.size === old.visibleIds.size && [...visibleIds].every(id => old.visibleIds.has(id)) &&
     aliases.size === old.aliases.size && [...aliases].every(([id, name]) => old.aliases.get(id) === name);
   lastTokenProjection = {
-    source: tokens, nameMode, roster: sameRoster ? old : { hidden, aliases },
+    source: tokens, nameMode, roster: sameRoster ? old : { visibleIds, aliases },
     tokens: visible.length === previous.tokens.length && visible.every((token, i) => token === previous.tokens[i]) ? previous.tokens : visible,
   };
   return lastTokenProjection;
@@ -240,6 +280,7 @@ const independentPanels = {
   info: new Set(['bookmarks', 'rules', 'customTables', 'sites', 'scenes', 'library', 'activeBattleId', 'activeMapId']),
 };
 const extendedLimits = {
+  'scene:open': 150000, 'party:import': 150000,
   'workspace:rules': 150000, 'story:save': 125000, 'story:draw': 125000, 'map:draw': 125000,
   'combatant:add': 60000, 'combatant:edit': 60000, 'library:save': 60000, 'table:save': 32000,
   'token:move-group': 150000, 'token:effect': 150000, 'token:settings': 150000, 'token:visibility': 150000,
@@ -253,7 +294,7 @@ function broadcast() {
       if (!previous) continue;
       const next = windowState(owner, view);
       for (const key of ['detached', 'recentImages', 'playerFrame']) {
-        if (JSON.stringify(next[key]) === JSON.stringify(previous[key])) next[key] = previous[key];
+        if (next[key] !== previous[key] && JSON.stringify(next[key]) === JSON.stringify(previous[key])) next[key] = previous[key];
       }
       const { state: localState, ...metadata } = changedFields(next, previous);
       let fields = localState ? changedFields(localState, previous.state) : {};
@@ -262,9 +303,8 @@ function broadcast() {
       if (fieldsForPanel && next.campaignId === previous.campaignId) {
         fields = Object.fromEntries(Object.entries(fields).filter(([key]) => fieldsForPanel.has(key)));
       }
-      if (fields.music && previous.state.music && next.campaignId === previous.campaignId) {
-        fields.music = changedFields(fields.music, previous.state.music);
-      }
+      if (next.campaignId === previous.campaignId) fields = StatePatch.encode(fields, previous.state);
+      else fields = next.state;
       windowSnapshots.set(owner, next);
       if (Object.keys(fields).length || Object.keys(metadata).length) owner.send('state', { ...metadata, state: fields });
     }
@@ -294,17 +334,25 @@ function commit(action) {
   state = next;
   if (action.type === 'workspace:sites' || action.type === 'workspace:rules') syncReferenceSites();
   if (action.type === 'scene:open' || action.type === 'terrain:travel') presentation = null;
-  if (undo) mapHistory.set(board.id, [...(mapHistory.get(board.id) ?? []), undo].slice(-30));
+  if (undo) {
+    discardFuture(board.id);
+    recordMapStep(mapHistory, board.id, undo);
+  }
+  if (action.type === 'combat:event-run' && after &&
+      (board.tokens !== after.tokens || board.terrain !== after.terrain)) discardFuture(board.id);
   if (action.type === 'terrain:travel') {
     const targetId = state.activeMapId;
     const previousTarget = priorBoards.find(map => map.id === targetId);
     const nextTarget = state.boards.find(map => map.id === targetId);
     const entry = rememberTravel(board, previousTarget, after, nextTarget);
-    mapHistory.set(targetId, [...(mapHistory.get(targetId) ?? []), entry].slice(-30));
+    discardFuture(board.id);
+    discardFuture(targetId);
+    recordMapStep(mapHistory, targetId, entry);
   }
   if (action.type === 'map:remove') {
     mapCameras.delete(action.payload.id);
     mapHistory.delete(action.payload.id);
+    discardFuture(action.payload.id);
     for (const [id, entries] of mapHistory) mapHistory.set(id, entries.filter(entry => entry.from !== action.payload.id));
   }
   if (action.type === 'map:settings' && 'rotation' in action.payload) mapCameras.delete(state.activeMapId);
@@ -345,7 +393,12 @@ function handle(name, fn) {
     localSender(event);
     try {
       if (playerSurface(event.sender) && !['init', 'dock', 'fullscreen', 'rotate-player-map'].includes(name)) throw new Error('Экраном управляет мастер');
-      return await fn(event, payload);
+      if (name !== 'campaign') return await fn(event, payload);
+      if (closingForSave) throw new Error('Адвентурикон завершает сохранение');
+      const operation = fn(event, payload);
+      campaignOperations.add(operation);
+      try { return await operation; }
+      finally { campaignOperations.delete(operation); }
     }
     catch (err) { return { ok: false, error: String(err.message || err).slice(0, 400) }; }
   });
@@ -357,14 +410,60 @@ function assetName(value) {
 function checkCampaign(id) {
   if (id !== campaigns.index.active) throw new Error('Кампания переключилась. Повтори действие.');
 }
-function importAsset(file, kind) {
+const imageExtensions = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+const audioExtensions = ['mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm', 'flac'];
+async function importAsset(file, kind) {
+  const active = campaigns.index.active, directory = assets;
   const ext = path.extname(file).toLowerCase();
-  const allowed = kind === 'audio' ? ['.mp3', '.wav', '.ogg', '.m4a', '.mp4', '.webm', '.flac'] : ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-  if (!allowed.includes(ext)) throw new Error('Этот формат не поддерживается');
-  if (fs.statSync(file).size > (kind === 'audio' ? 1024 : 40) * 1024 * 1024) throw new Error('Файл слишком большой');
+  const allowed = kind === 'audio' ? audioExtensions : imageExtensions;
+  if (!allowed.includes(ext.slice(1))) throw new Error('Этот формат не поддерживается');
+  const stat = await fs.promises.stat(file);
+  if (!stat.isFile() || !stat.size) throw new Error('Выбери непустой файл');
+  if (stat.size > (kind === 'audio' ? 1024 : 40) * 1024 * 1024) throw new Error('Файл слишком большой');
   const name = randomUUID() + ext;
-  fs.copyFileSync(file, path.join(assets, name));
+  const target = path.join(directory, name);
+  try {
+    await fs.promises.copyFile(file, target + '.tmp', fs.constants.COPYFILE_EXCL);
+    checkCampaign(active);
+    await fs.promises.rename(target + '.tmp', target);
+    checkCampaign(active);
+  } finally { await fs.promises.rm(target + '.tmp', { force: true }); }
   return { ok: true, asset: name, title: path.basename(file, ext) };
+}
+async function availableMedia(campaign, directory, name) {
+  if (typeof name !== 'string' || !assetPattern.test(name)) return false;
+  const file = desktopSettings.track(campaign, name) ?? path.join(directory, name);
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return !!stat?.isFile() && stat.size > 0;
+}
+async function repairMedia(campaign, id, uses) {
+  const missing = assetName(id);
+  const image = imageFile.test(missing);
+  const onMap = !image && state.boards.some(board => board.terrain.some(item => item.kind === 'sound' && item.asset === missing));
+  if (await availableMedia(campaign, assets, missing)) throw new Error('Файл уже доступен. Повтори проверку.');
+  const selection = await dialog.showOpenDialog(mainWindow, {
+    title: 'Найти пропавший файл', properties: ['openFile'],
+    filters: [{ name: image ? 'Изображение' : 'Звук', extensions: image ? imageExtensions : onMap ? ['mp3'] : audioExtensions }]
+  });
+  if (selection.canceled || !selection.filePaths[0]) return { canceled: true };
+  checkCampaign(campaign);
+  const replacement = await importAsset(selection.filePaths[0], image ? 'image' : 'audio');
+  try {
+    if (await availableMedia(campaign, assets, missing)) throw new Error('Исходный файл снова доступен. Повтори проверку.');
+    const plan = replaceMedia(state, missing, replacement.asset);
+    if (plan.count !== uses) throw new Error('Список материалов изменился. Запусти проверку ещё раз.');
+    const queues = [mapHistory, mapFuture].flatMap(history =>
+      Array.from(history, ([key, entries]) => [history, key, entries.map(plan.remapStep)]));
+    campaignWriter.save(store, plan.state);
+    state = plan.state;
+    for (const [history, key, entries] of queues) history.set(key, entries);
+  } catch (error) {
+    await fs.promises.rm(path.join(assets, replacement.asset), { force: true });
+    throw error;
+  }
+  recentImages = recentImages.map(item => item.source === 'book' && item.id === missing ? { ...item, id: replacement.asset } : item);
+  broadcast();
+  return { ok: true };
 }
 function pasteImageBytes(bytes, ext) {
   if (bytes.length > 40 * 1024 * 1024) throw new Error('Изображение больше 40 МБ');
@@ -781,6 +880,7 @@ async function switchCampaign(id) {
   ({ state, assets, file: store } = next);
   syncReferenceSites(true);
   mapHistory.clear();
+  mapFuture.clear();
   mapCameras.clear();
   presentation = null;
   recentImages = [];
@@ -822,20 +922,36 @@ function setupIPC() {
     checkCampaign(change.expectedCampaignId);
     if (closingForSave) throw new Error('Приложение закрывается');
     if (change.action === 'open') {
-      const book = readBook(state.adventureBook);
-      state = { ...state, adventureBook: book };
+      const book = normalizedBooks.has(state.adventureBook) ? state.adventureBook : readBook(state.adventureBook);
+      normalizedBooks.add(book);
+      if (state.adventureBook !== book) state = { ...state, adventureBook: book };
       return { ok: true, book, references: bookReferences(state) };
     }
     if (!state.adventureBook) throw new Error('Сначала открой книгу');
     // No broadcast. Other surfaces never receive the manuscript or its images.
     const next = { ...state, adventureBook: editBook(state.adventureBook, change) };
+    normalizedBooks.add(next.adventureBook);
     campaignWriter.save(store, next);
     state = next;
     return { ok: true };
   });
-  handle('campaign-search', (_, { query, expectedCampaignId }) => {
+  handle('campaign-check', async (event, { expectedCampaignId }) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('Проверка доступна в главном окне мастера');
     checkCampaign(expectedCampaignId);
-    return { ok: true, matches: searchCampaign(state, query) };
+    const directory = assets;
+    const report = await inspectCampaign(state, name => availableMedia(expectedCampaignId, directory, name));
+    checkCampaign(expectedCampaignId);
+    return { ok: true, report };
+  });
+  handle('party-preview', (event, { sourceId, targetId, expectedCampaignId }) => {
+    if (playerSurface(event.sender)) throw new Error('Отряд доступен только мастеру');
+    checkCampaign(expectedCampaignId);
+    return { ok: true, party: partyPreview(state, sourceId, targetId) };
+  });
+  handle('campaign-search', (event, { query, filter, expectedCampaignId }) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('Поиск доступен в главном окне мастера');
+    checkCampaign(expectedCampaignId);
+    return { ok: true, matches: searchCampaign(state, query, filter) };
   });
   handle('master-shortcut', (_, command) => {
     if (typeof command !== 'string' || !Object.hasOwn(shortcutDefaults, command)) throw new Error('Команда недоступна');
@@ -856,12 +972,15 @@ function setupIPC() {
   handle('init', event => {
     const snapshot = windowState(event.sender);
     windowSnapshots.set(event.sender, snapshot);
-    return { ...snapshot, version: app.getVersion(), updateStatus, musicStatus,
+    const base = { ...snapshot, version: app.getVersion(), mac, theme: currentTheme };
+    // A projector, preview or LAN renderer has no use for GM tabs, hotkeys,
+    // paths to recordings or private soundpad preferences.
+    if (playerSurface(event.sender)) return base;
+    return { ...base, updateStatus, musicStatus,
       mainFullscreen: event.sender === mainWindow?.webContents && mainWindow.isFullScreen(),
       conditionDefinitions: CONDITIONS, combatRoles: ROLES, referenceLinks: REFERENCE_LINKS,
-      zoneSounds: playerSurface(event.sender) ? [] : zoneSounds,
-      desktop: playerSurface(event.sender) ? undefined : desktopSettings.values,
-      reference: referenceState(), shortcuts, soundPreferences, activePads, soundpadPlaying, musicPosition, test: TEST, mac, theme: currentTheme,
+      zoneSounds, desktop: desktopSettings.values,
+      reference: referenceState(), shortcuts, soundPreferences, activePads, soundpadPlaying, musicPosition, test: TEST,
       systemSetup: !TEST || process.env.DM_SCREEN_SYSTEM_SETUP_TEST === '1',
       welcomeAtStart: !TEST || process.env.DM_SCREEN_WELCOME_TEST === '1' };
   });
@@ -1103,23 +1222,48 @@ function setupIPC() {
     }
     return action.type === 'gallery:add' ? { ...result, id: state.gallery[0].id } : result;
   });
-  handle('map-undo', (_, context = {}) => {
+  function stepMap(context, historyByBoard, opposite) {
+    if (closingForSave) throw new Error('Адвентурикон завершает сохранение');
     if (context.expectedCampaignId !== campaigns.index.active || context.expectedMapId !== state.activeMapId) {
       throw new Error('Карта переключилась');
     }
-    const history = mapHistory.get(state.activeMapId);
+    const history = historyByBoard.get(state.activeMapId);
     if (!history?.length) return { ok: true };
     const entry = history.at(-1);
     const next = undoMapAction(state, entry);
+    const inverse = inverseMapAction(state, next, entry);
     campaignWriter.save(store, next);
+    if (inverse) recordMapStep(opposite, next.activeMapId, inverse);
     state = next;
     if (entry.field === 'map') mapCameras.delete(state.activeMapId);
     history.pop();
     broadcast();
     return { ok: true };
-  });
-  handle('campaign', async (event, { action, id, name, kind, ids }) => {
+  }
+  handle('map-undo', (_, context) => stepMap(context, mapHistory, mapFuture));
+  handle('map-redo', (_, context) => stepMap(context, mapFuture, mapHistory));
+  handle('campaign', async (event, { action, id, name, kind, ids, uses, expectedCampaignId }) => {
     if (event.sender !== mainWindow.webContents || campaignBusy) throw new Error('Дождись завершения операции с кампанией');
+    if (action === 'repair-media') {
+      checkCampaign(expectedCampaignId);
+      campaignBusy = true;
+      try { return await repairMedia(expectedCampaignId, id, uses); }
+      finally { campaignBusy = false; }
+    }
+    if (['checkpoint-list', 'checkpoint-save', 'checkpoint-restore', 'checkpoint-remove'].includes(action)) {
+      checkCampaign(expectedCampaignId);
+      campaignBusy = true;
+      try {
+        if (action === 'checkpoint-restore') {
+          if (downloadProcess) throw new Error('Дождись завершения загрузки музыки или отмени её');
+          await switchCampaign(await campaigns.restoreCheckpoint(id));
+          return { ok: true };
+        }
+        if (action === 'checkpoint-save') await campaigns.saveCheckpoint(state, name);
+        if (action === 'checkpoint-remove') await campaigns.removeCheckpoint(id);
+        return { ok: true, entries: await campaigns.listCheckpoints() };
+      } finally { campaignBusy = false; }
+    }
     if (action === 'select' || action === 'create') {
       campaignBusy = true;
       try {
@@ -1159,7 +1303,7 @@ function setupIPC() {
   });
   handle('import-file', async (event, { kind }) => {
     const active = campaigns.index.active;
-    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openFile'], filters: [{ name: kind === 'audio' ? 'Музыка' : 'Изображения', extensions: kind === 'audio' ? ['mp3', 'wav', 'ogg', 'm4a', 'webm', 'flac'] : ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openFile'], filters: [{ name: kind === 'audio' ? 'Музыка' : 'Изображения', extensions: kind === 'audio' ? audioExtensions : imageExtensions }] });
     checkCampaign(active);
     return result.canceled ? { canceled: true } : importAsset(result.filePaths[0], kind);
   });
@@ -1239,17 +1383,18 @@ function setupIPC() {
     throw new Error('В буфере обмена нет изображения');
   });
   handle('detach', (_, id) => detach(id));
-  handle('show-players', (event, { source, id, caption }) => {
+  handle('show-players', (event, { source, id, caption, expectedCampaignId }) => {
+    if (expectedCampaignId) checkCampaign(expectedCampaignId);
     if (playerSurface(event.sender)) throw new Error('Экраном управляет мастер');
     if (source === 'map') presentation = null;
     else {
-      if (!['gallery', 'portrait', 'location'].includes(source)) throw new Error('Неизвестный источник изображения');
+      if (!['gallery', 'portrait', 'location', 'book'].includes(source)) throw new Error('Неизвестный источник изображения');
       const ref = { source, id };
       const image = resolveImage(ref);
       if (!image) throw new Error('Изображение не найдено');
       presentation = { ...image, ...(caption ? { caption: typeof caption === 'string' ? caption.trim().slice(0, 100) : '' } : {}) };
       // Only a caption explicitly supplied by the GM may accompany a portrait.
-      if (source === 'portrait') publicPortraits.set(presentation, { source, id, image: image.image, caption: presentation.caption });
+      if (source === 'portrait' || source === 'book') publicPortraits.set(presentation, { source, id, image: image.image, caption: presentation.caption });
       recentImages = [ref, ...recentImages.filter(item => item.source !== source || item.id !== id)].slice(0, 12);
       if (!windows.has('map') && !windows.has('lan')) detach('map', false);
     }
@@ -1401,6 +1546,7 @@ function setupIPC() {
       if (action === 'check') await autoUpdater.checkForUpdates();
       else if (action === 'download' && updateStatus.phase === 'available') await autoUpdater.downloadUpdate();
       else if (action === 'install' && updateStatus.phase === 'downloaded') {
+        if (campaignOperations.size) throw new Error('Дождись завершения операции с кампанией');
         await campaignWriter.flush();
         autoUpdater.quitAndInstall(false, true);
       }
@@ -1594,8 +1740,8 @@ app.whenReady().then(async () => {
         file = path.join(soundpadMedia, name);
       }
       else {
-        const allowed = ['index.html', 'app.js', 'battlemaps.js', 'battlemaps.css', 'map-sound-library.js', 'map-audio.js', 'map-audio.css', 'adventure-book.js', 'adventure-book.css', 'map-geometry.js', 'map-terrain.js', 'styles.css', 'tavern.css', 'themes.js', 'themes.css',
-          'ambience.css', 'ambience.js', 'scene.css', 'story.js', 'story.css', 'session.js', 'session.css', 'workspace.css', 'icons.css',
+        const allowed = ['index.html', 'app.js', 'state-patch.js', 'battlemaps.js', 'battlemaps.css', 'map-sound-library.js', 'map-audio.js', 'map-audio.css', 'adventure-book.js', 'adventure-book.css', 'map-geometry.js', 'map-terrain.js', 'styles.css', 'tavern.css', 'themes.js', 'themes.css',
+          'ambience.css', 'ambience.js', 'scene.css', 'story.js', 'story.css', 'session.js', 'session.css', 'party.js', 'checkpoints.js', 'workspace.css', 'icons.css',
           'shortcuts.js', 'campaign-tools.js', 'campaign-tools.css', 'sound-library.js', 'retro-audio.js', 'sound-tools.js', 'sound-tools.css',
           'dice.js', 'dice.css', 'portal-tools.js', 'token-style.js', 'player-labels.js', 'map-tools.js', 'map-tools.css', 'map-artwork.js', 'map-artwork-worker.js',
           'rules-profile.js', 'campaign-setup.js', 'map-workbench.js', 'interface.css',
@@ -1652,7 +1798,12 @@ app.on('before-quit', event => {
     event.preventDefault();
     if (closingForSave) return;
     closingForSave = true;
-    campaignWriter.flush().then(() => { didFlushOnQuit = true; app.quit(); }, error => {
+    // A checkpoint/export can still be packing media when the last window
+    // closes. Finish that write (and any pending import) before flushing.
+    Promise.allSettled([...campaignOperations]).then(() => campaignWriter.flush()).then(() => {
+      didFlushOnQuit = true;
+      app.quit();
+    }, error => {
       closingForSave = false;
       dialog.showErrorBox('Кампания ещё не сохранена', error.message);
     });

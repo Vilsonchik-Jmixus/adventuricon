@@ -126,6 +126,7 @@
         <p>Ctrl + колесо над списком меняет плотность. Обычное колесо прокручивает очередь.</p>
       </div>
       <div id="combat-utilities-menu" class="combat-popover combat-command-menu" popover="manual" role="group" aria-label="Действия боя">
+        <button id="open-party" type="button" data-close-combat-menu data-pixel-icon="people">Перенести отряд…</button>
         <button id="open-round-events" type="button" data-close-combat-menu data-pixel-icon="clock">События боя</button>
         <button id="open-system-check" type="button" data-close-combat-menu data-pixel-icon="dice">Проверка по правилам</button>
         <button id="reset-order" type="button" data-close-combat-menu hidden data-pixel-icon="sort">Вернуть порядок по инициативе</button>
@@ -229,8 +230,8 @@
       <header class="panel-head"><div class="panel-title"><h1 data-pixel-icon="music">Музыка</h1></div><div class="panel-tools"><button data-detach="music" title="В отдельное окно" data-pixel-icon="external" aria-label="В отдельное окно"></button><button data-expand="music" title="Развернуть панель" data-pixel-icon="expand" aria-label="Развернуть панель"></button></div></header>
       <div class="panel-content music-content">
         <div class="music-tabs" role="group" aria-label="Панель музыки">
-          <button id="music-tracks-tab" type="button" aria-pressed="true" data-pixel-icon="music">Треки</button>
-          <button id="sound-pad-tab" type="button" aria-pressed="false" data-pixel-icon="spark">Саундпад</button>
+          <button id="music-tracks-tab" title="Треки" type="button" aria-pressed="true" data-pixel-icon="music">Треки</button>
+          <button id="sound-pad-tab" title="Саундпад" type="button" aria-pressed="false" data-pixel-icon="spark">Саундпад</button>
         </div>
         <div id="sound-pad" hidden>
           <div class="sound-category-bar">
@@ -247,7 +248,9 @@
           <p class="dialog-hint">Для сочетаний включи Num Lock. Фоновые звуки выключаются повторным нажатием.</p>
           <button id="stop-ambient" type="button" class="quiet" data-pixel-icon="stop" disabled>Остановить фоновые звуки</button>
         </div>
-        <div id="music-tracks"><div class="music-import"><button id="import-audio" class="small-button" data-pixel-icon="music">Аудиофайл</button><button id="import-youtube" class="quiet" data-pixel-icon="link">Ссылка YouTube</button></div><div class="folder-row"><div id="folders" class="folders"></div><button id="add-folder" class="icon-button" title="Новая папка" data-pixel-icon="folder" aria-label="Новая папка"></button></div><div id="track-list" class="track-list"></div><div id="music-transfer" class="music-transfer" hidden><div id="music-status" class="inline-status" role="status"></div><progress id="music-progress" aria-label="Загрузка музыки" max="100" hidden></progress><button id="cancel-music" class="quiet" hidden data-pixel-icon="close">Отменить</button></div><div class="player"><div class="now-playing"><span class="equalizer">▂▅▃▆</span><div><small>СЕЙЧАС ИГРАЕТ</small><strong id="current-title">Выберите трек</strong></div></div><div class="playback"><button id="play-pause" class="play-button" title="Воспроизведение / пауза" data-pixel-icon="play" aria-label="Воспроизведение / пауза"></button><button id="stop-music" title="Стоп" data-pixel-icon="stop" aria-label="Стоп"></button><button id="loop-music" title="Повтор" data-pixel-icon="repeat" aria-label="Повтор"></button><input id="volume" aria-label="Громкость музыки" type="range" min="0" max="100" value="55"></div>
+        <div id="music-tracks"><div class="music-import"><button id="import-audio" title="Добавить аудиофайл" aria-label="Аудиофайл" class="small-button" data-pixel-icon="music">Аудиофайл</button><button id="import-youtube" title="Ссылка YouTube" aria-label="Ссылка YouTube" class="quiet" data-pixel-icon="link">Ссылка YouTube</button><button type="button" class="icon-button" id="toggle-track-search" aria-expanded="false" aria-controls="track-search" aria-label="Поиск по всем папкам" title="Поиск по всем папкам" data-pixel-icon="search"></button></div>
+          <input type="search" id="track-search" placeholder="Найти трек во всех папках…" aria-label="Найти трек во всех папках" hidden>
+          <div class="folder-row"><div id="folders" class="folders"></div><button id="add-folder" class="icon-button" title="Новая папка" data-pixel-icon="folder" aria-label="Новая папка"></button></div><div id="track-list" class="track-list"></div><div id="music-transfer" class="music-transfer" hidden><div id="music-status" class="inline-status" role="status"></div><progress id="music-progress" aria-label="Загрузка музыки" max="100" hidden></progress><button id="cancel-music" class="quiet" hidden data-pixel-icon="close">Отменить</button></div><div class="player"><div class="now-playing"><span class="equalizer">▂▅▃▆</span><div><small>СЕЙЧАС ИГРАЕТ</small><strong id="current-title">Выберите трек</strong></div></div><div class="playback"><button id="play-pause" class="play-button" title="Воспроизведение / пауза" data-pixel-icon="play" aria-label="Воспроизведение / пауза"></button><button id="stop-music" title="Стоп" data-pixel-icon="stop" aria-label="Стоп"></button><button id="loop-music" title="Повтор" data-pixel-icon="repeat" aria-label="Повтор"></button><input id="volume" aria-label="Громкость музыки" type="range" min="0" max="100" value="55"></div>
           <div class="music-timeline">
             <span id="music-time">0:00</span>
             <input id="music-seek" type="range" min="0" max="1" step="any" value="0" aria-label="Позиция трека" disabled>
@@ -265,7 +268,8 @@
     <button id="create-map" type="button" class="icon-button" title="Новая карта" aria-label="Новая карта" data-pixel-icon="plus"></button>
     <button id="manage-map" type="button" class="icon-button" title="Настройки и копирование" aria-label="Настройки и копирование: Карта" data-pixel-icon="gear"></button>
     <button id="fog-reset" type="button" class="icon-button" title="Скрыть исследованные области" aria-label="Сбросить туман войны" data-pixel-icon="fog"><span class="control-label">Туман</span></button>
-    <button id="undo-map" type="button" class="icon-button" title="Отменить действие на карте" aria-label="Отменить действие на карте" data-pixel-icon="undo"></button>
+    <button id="undo-map" type="button" class="icon-button" title="Отменить действие на карте · Ctrl+Z" aria-label="Отменить действие на карте" data-pixel-icon="undo"></button>
+    <button id="redo-map" type="button" class="icon-button" title="Повторить действие · Ctrl+Shift+Z или Ctrl+Y" aria-label="Повторить действие на карте" data-pixel-icon="undo" disabled></button>
     <button id="open-player-preview" type="button" class="icon-button" title="Предпросмотр экрана игроков" aria-label="Предпросмотр экрана игроков" data-pixel-icon="eye"></button>
   </div><div class="map-toolbar"><button id="open-battlemaps" type="button" class="small-button" title="Создать карту из заготовки" data-pixel-icon="map">Готовые карты</button><button id="import-map" class="small-button" title="Загрузить изображение на выбранную карту" data-pixel-icon="upload">Файл</button><button id="paste-map" class="quiet" title="Вставить изображение из буфера" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button><div class="zoom-controls"><button id="rotate-map-left" title="Повернуть карту влево на 90°" aria-label="Повернуть карту влево на 90°" data-pixel-icon="rotate-left"></button><button id="rotate-map-right" title="Повернуть карту вправо на 90°" aria-label="Повернуть карту вправо на 90°" data-pixel-icon="rotate-right"></button><button id="fit-map" title="Показать карту целиком" aria-label="Показать карту целиком" data-pixel-icon="fit"></button><button id="zoom-out" title="Уменьшить" data-pixel-icon="zoom-out" aria-label="Уменьшить"></button><span id="zoom-label">100%</span><button id="zoom-in" title="Увеличить" data-pixel-icon="zoom-in" aria-label="Увеличить"></button></div></div>
         <div id="map-player-status" aria-live="polite" hidden></div>
@@ -323,7 +327,7 @@
       <div id="map-condition-legend" class="condition-legend" aria-label="Обозначения состояний" hidden></div><div id="player-blackout" hidden></div><button class="resize-grip" title="Потяните для изменения размера"></button>
     </section>
     <section class="panel characters" data-panel="characters">
-      <header class="panel-head"><div class="panel-title"><div class="work-tabs" aria-label="Правая панель"><button id="show-sheets" aria-pressed="true" data-pixel-icon="people">Листы</button><button id="show-gallery" aria-pressed="false" data-pixel-icon="image">Галерея</button><button id="show-notes" aria-pressed="false" data-pixel-icon="scroll">Заметки</button></div></div><div class="panel-tools"><button data-detach="characters" title="В отдельное окно" data-pixel-icon="external" aria-label="В отдельное окно"></button><button data-expand="characters" title="Развернуть панель" data-pixel-icon="expand" aria-label="Развернуть панель"></button></div></header>
+      <header class="panel-head"><div class="panel-title"><div class="work-tabs" aria-label="Правая панель"><button id="show-sheets" aria-label="Листы" title="Листы" aria-pressed="true" data-pixel-icon="people">Листы</button><button id="show-gallery" aria-label="Галерея" title="Галерея" aria-pressed="false" data-pixel-icon="image">Галерея</button><button id="show-notes" aria-label="Заметки" title="Заметки" aria-pressed="false" data-pixel-icon="scroll">Заметки</button></div></div><div class="panel-tools"><button data-detach="characters" title="В отдельное окно" data-pixel-icon="external" aria-label="В отдельное окно"></button><button data-expand="characters" title="Развернуть панель" data-pixel-icon="expand" aria-label="Развернуть панель"></button></div></header>
       <div id="preparation-scenes" class="slot-bar" hidden>
         <select id="preparation-scene" aria-label="Выбрать сцену"></select>
         <button type="button" id="preparation-open-scene" data-pixel-icon="turn" disabled>Открыть</button>
@@ -354,8 +358,11 @@
           <div id="gallery-imported" class="gallery-section">
             <div class="gallery-tools">
               <button id="import-gallery" class="small-button" data-pixel-icon="image">Изображение</button>
-              <button id="paste-gallery" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
+              <button id="toggle-gallery-search" type="button" class="icon-button" aria-controls="gallery-search" aria-expanded="false" aria-label="Найти изображение" title="Найти изображение" data-pixel-icon="search"></button>
+              <button id="paste-gallery" aria-label="Вставить из буфера обмена" class="quiet" title="Вставить в галерею" data-paste-shortcut data-pixel-icon="clipboard">Ctrl+V</button>
             </div>
+            <input id="gallery-search" type="search" placeholder="Найти изображение…" aria-label="Поиск по своим изображениям" hidden>
+            <p id="gallery-no-matches" class="dialog-hint" hidden>Изображений с таким названием нет.</p>
             <div id="gallery-empty" class="empty-state illustrated-empty"><span data-pixel-icon="image" aria-hidden="true"></span><p>Перетащи сюда изображение или вставь из буфера.</p></div>
             <div id="gallery-preview" class="gallery-preview" hidden>
               <button id="enlarge-gallery" class="preview-image" aria-label="Увеличить выбранное изображение"><img id="gallery-image" alt=""></button>
@@ -778,6 +785,16 @@
     <p id="remove-token-name" class="dialog-hint"></p>
     <div class="scene-confirm"><button type="button" data-close-dialog autofocus data-pixel-icon="close">Отмена</button><button type="button" id="confirm-remove-token" class="primary-button" data-pixel-icon="trash">Убрать с карты</button></div>
   </dialog>
+  <dialog id="confirm-dialog" class="session-dialog confirmation-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-hint">
+    <form id="confirm-form">
+      <div class="dialog-heading"><h2 id="confirm-title" data-pixel-icon="trash">Подтвердить действие</h2></div>
+      <p id="confirm-hint"></p>
+      <div class="scene-confirm">
+        <button type="button" data-close-dialog autofocus data-pixel-icon="close">Отмена</button>
+        <button id="confirm-action" class="primary-button" type="submit" data-pixel-icon="trash">Удалить</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="end-combat-dialog" class="session-dialog confirmation-dialog" aria-labelledby="end-combat-title" aria-describedby="end-combat-hint">
     <form id="end-combat-form">
       <div class="dialog-heading"><h2 id="end-combat-title" data-pixel-icon="swords">Завершить бой?</h2></div>
@@ -985,7 +1002,30 @@
     <div class="session-actions"><button id="campaign-create" type="button" data-pixel-icon="plus">Создать</button><button id="campaign-rename" type="button" data-pixel-icon="pen">Переименовать</button></div>
     <div class="session-actions"><button id="campaign-export" type="button" data-pixel-icon="download">Экспорт архива</button><button id="campaign-import" type="button" data-pixel-icon="upload">Импорт архива</button></div>
     <div class="session-actions"><button id="campaign-export-bundle" type="button" data-pixel-icon="bag">Собрать набор</button><button id="campaign-import-bundle" type="button" data-pixel-icon="upload">Импорт набора</button></div>
+    <div class="session-actions"><button type="button" id="open-checkpoints" data-pixel-icon="clock">Точки сохранения</button><button type="button" id="open-campaign-check" data-pixel-icon="check">Перед игрой</button></div>
     <p id="campaign-status" class="dialog-hint" role="status" hidden></p>
+  </dialog>
+  <dialog id="campaign-check-dialog" class="session-dialog wide-dialog" aria-labelledby="campaign-check-title">
+    <div class="dialog-heading"><h2 id="campaign-check-title" data-pixel-icon="check">Перед игрой</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+    <p id="campaign-check-status" role="status"></p>
+    <div id="campaign-check-metrics"></div>
+    <div id="campaign-check-list"></div>
+    <p class="dialog-hint">Проверяем ссылки внутри кампании и наличие локальных файлов. Сцены не запускаются, экран игроков остаётся как есть.</p>
+    <div class="session-actions">
+      <button type="button" id="campaign-check-refresh" class="primary-button" data-pixel-icon="repeat">Проверить ещё раз</button>
+      <button type="button" id="campaign-check-save" data-pixel-icon="clock">Точки сохранения</button>
+    </div>
+  </dialog>
+  <dialog id="checkpoint-dialog" class="session-dialog wide-dialog" aria-labelledby="checkpoint-title">
+    <div class="dialog-heading"><h2 id="checkpoint-title" data-pixel-icon="clock">Точки сохранения</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+    <p class="dialog-hint" id="checkpoint-campaign"></p>
+    <form id="checkpoint-form">
+      <input id="checkpoint-name" type="text" maxlength="80" aria-label="Название точки" placeholder="Например, перед штурмом крепости" required>
+      <button class="primary-button" type="submit" data-pixel-icon="plus">Сохранить</button>
+    </form>
+    <p class="dialog-hint">Каждая точка хранит на этом компьютере полную копию кампании с медиафайлами. Восстановление откроет новую кампанию. Исходная останется в списке.</p>
+    <p role="status" id="checkpoint-status"></p>
+    <div id="checkpoint-list"></div>
   </dialog>
   <dialog id="bundle-dialog" class="session-dialog">
     <form id="bundle-form">
@@ -1119,9 +1159,27 @@
   </dialog>
   <dialog id="campaign-search-dialog" class="session-dialog wide-dialog" aria-labelledby="campaign-search-title">
     <div class="dialog-heading"><h2 id="campaign-search-title" data-pixel-icon="search">Быстрый поиск</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
-    <label class="search-field">Действие, звук или материал кампании<input id="campaign-query" type="search" maxlength="160" autocomplete="off" autofocus placeholder="Туман, гоблин, костёр…"></label>
+    <div class="campaign-search-line">
+      <input id="campaign-query" type="search" maxlength="160" aria-label="Действие, звук или материал кампании" autocomplete="off" autofocus placeholder="Туман, гоблин, глава…">
+      <select id="campaign-kind" aria-label="Где искать"><option value="all">Везде</option></select>
+    </div>
     <p id="campaign-search-status" class="dialog-hint" role="status"></p>
     <div id="campaign-search-results" class="tool-list"></div>
+  </dialog>
+  <dialog id="party-dialog" class="session-dialog wide-dialog" aria-labelledby="party-title">
+    <div class="dialog-heading"><h2 id="party-title" data-pixel-icon="people">Перенос отряда</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
+    <div class="party-route">
+      <label>Из боя<select id="party-source"></select></label>
+      <span aria-hidden="true">→</span>
+      <label>В бой<select id="party-target" disabled></select></label>
+    </div>
+    <p class="dialog-hint" id="party-help">Переносим ХП, ресурс и состояния со сроками. У подготовленных героев сохранятся места на карте, портреты и инициатива. Новые копии появятся только в трекере.</p>
+    <div id="party-list" aria-describedby="party-help"></div>
+    <p class="dialog-hint" id="party-status" role="status"></p>
+    <div class="session-actions party-actions">
+      <button id="party-refresh" type="button" class="quiet" data-pixel-icon="undo">Обновить список</button>
+      <button id="party-apply" type="button" class="primary-button" data-pixel-icon="check" disabled>Перенести</button>
+    </div>
   </dialog>
   <dialog id="round-events-dialog" class="session-dialog" aria-labelledby="round-events-title">
     <div class="dialog-heading"><h2 id="round-events-title" data-pixel-icon="clock">События боя</h2><button type="button" data-close-dialog class="icon-button" aria-label="Закрыть" data-pixel-icon="close"></button></div>
@@ -1242,6 +1300,8 @@
   <script src="release-history.js"></script>
   <script src="ambience.js"></script>
   <script src="story.js"></script>
+  <script src="party.js"></script>
+  <script src="checkpoints.js"></script>
   <script src="session.js"></script>
   <script src="shortcuts.js"></script>
   <script src="campaign-tools.js"></script>
@@ -1267,6 +1327,7 @@
   <script src="tutorial.js"></script>
   <script src="battlemaps.js"></script>
   <script src="adventure-book.js"></script>
+  <script src="state-patch.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
