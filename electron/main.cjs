@@ -490,8 +490,8 @@ function secureWindow(options = {}, showInactive = false, keepHidden = false) {
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('dm://app/')) e.preventDefault(); });
   if (process.platform === 'win32') w.on('show', () => applyWindowTheme(w));
   w.once('ready-to-show', () => {
-    if (TEST || keepHidden) return;
-    if (showInactive) w.showInactive();
+    if (keepHidden || (TEST && process.env.DM_SCREEN_TEST_SHOW_INACTIVE !== '1')) return;
+    if (TEST || showInactive) w.showInactive();
     else w.show();
   });
   return w;

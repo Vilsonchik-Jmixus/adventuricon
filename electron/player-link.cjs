@@ -6,16 +6,52 @@ const qrCode = require('qrcode-generator');
 const browserPage = `<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Экран игроков · Адвентурикон</title><link rel="stylesheet" href="/screen.css">
-<main><img alt="Экран игроков"><p role="status">Подключение…</p></main>
+<main><img alt="Экран игроков" draggable="false"><p role="status">Подключение…</p></main>
+<button id="fullscreen" type="button" aria-label="На весь экран" title="На весь экран" hidden>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+<path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/>
+<path d="M9 3V9H3 M15 3V9H21 M21 15H15V21 M3 15H9V21"/></svg></button>
 <script src="/screen.js" defer></script></html>`;
 const browserCSS = `body{margin:0;background:#180f0b;color:#f3dcc0;font:16px system-ui}
-main{height:100dvh;display:grid;place-items:center}img{width:100%;height:100%;object-fit:contain}img:not([src]){display:none}
-p{margin:16px;text-align:center}p[hidden]{display:none}`;
+main{height:100vh;height:100dvh;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center}
+img{display:block;width:100%;height:100%;object-fit:contain;min-width:0;min-height:0}img:not([src]){display:none}
+p{margin:16px;text-align:center}
+button{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));width:46px;height:46px;
+  background:#101923da;color:#fff;border:1px solid #fff8;border-radius:12px;padding:10px;opacity:0;pointer-events:none}
+button.active,button:focus-visible{opacity:1;pointer-events:auto}
+button:focus-visible{outline:3px solid #ffd881;outline-offset:3px}
+svg{display:block;width:100%;height:100%}
+:fullscreen path:first-child,:root:not(:fullscreen) path:last-child{display:none}
+@media (prefers-reduced-motion:no-preference){button{transition:opacity .2s}}`;
 const browserJS = `
 const image = document.querySelector('img'), status = document.querySelector('p');
 const key = location.hash.slice(1);
 let frameURL, revision = '', slow = 0, fast = 0, idle = 0, timer, loading = false;
 let limit = 2;
+const expand = document.getElementById('fullscreen');
+let fade;
+function reveal() {
+  if (expand.hidden) return;
+  expand.classList.add('active');
+  clearTimeout(fade);
+  fade = setTimeout(() => expand.classList.remove('active'), 3000);
+}
+function updateFullscreen() {
+  const title = document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'На весь экран';
+  expand.title = title;
+  expand.setAttribute('aria-label', title);
+  expand.hidden = !document.fullscreenElement && (!frameURL || !document.fullscreenEnabled);
+  reveal();
+}
+expand.onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { expand.hidden = !document.fullscreenElement; }
+};
+document.addEventListener('fullscreenchange', updateFullscreen);
+document.addEventListener('pointermove', reveal, { passive: true });
+document.addEventListener('pointerdown', reveal, { passive: true });
 async function tick() {
   if (loading) return;
   loading = true;
@@ -41,15 +77,20 @@ async function tick() {
       const next = new Image();
       next.src = nextURL;
       await next.decode();
+      const firstFrame = !frameURL;
       if (frameURL) URL.revokeObjectURL(frameURL);
       frameURL = nextURL;
       image.src = frameURL;
       status.hidden = true;
+      if (firstFrame) updateFullscreen();
       revision = response.headers.get('etag') || '';
     } catch (error) { URL.revokeObjectURL(nextURL); throw error; }
   } catch (error) {
-    if (frameURL) URL.revokeObjectURL(frameURL);
-    frameURL = undefined;
+    if (frameURL) {
+      URL.revokeObjectURL(frameURL);
+      frameURL = undefined;
+      updateFullscreen();
+    }
     revision = '';
     image.removeAttribute('src');
     status.textContent = error.message || 'Показ прерван. Пробуем подключиться…';

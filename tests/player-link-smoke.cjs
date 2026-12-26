@@ -33,6 +33,25 @@ async function main() {
     const image = browser.locator('img');
     await expect(image).toHaveAttribute('src', /^blob:/);
     await expect.poll(() => image.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+    // A wide browser used to grow an implicit grid row past the bottom of the screen.
+    const audience = await app.browserWindow(browser);
+    const fits = () => browser.evaluate(() => {
+      const root = document.documentElement;
+      const frame = document.querySelector('img').getBoundingClientRect();
+      return root.scrollHeight <= root.clientHeight + 1 && root.scrollWidth <= root.clientWidth + 1 &&
+        Math.abs(frame.width - innerWidth) <= 1 && Math.abs(frame.height - innerHeight) <= 1;
+    });
+    await expect.poll(fits).toBe(true);
+    await audience.evaluate(window => window.setContentSize(820, 356));
+    await browser.waitForFunction(() => innerWidth > 2 * innerHeight);
+    await expect.poll(fits).toBe(true);
+    if (await browser.evaluate(() => document.fullscreenEnabled)) {
+      await browser.mouse.move(60, 60);
+      await expect(browser.getByRole('button', { name: 'На весь экран' })).toHaveCSS('opacity', '1');
+    }
+    await audience.evaluate(window => window.setContentSize(402, 720));
+    await browser.waitForFunction(() => innerHeight > innerWidth);
+    await expect.poll(fits).toBe(true);
     const authorization = 'Bearer ' + link.hash.slice(1);
     const initialFrame = await fetch(frame, { headers: { authorization } });
     assert.equal(initialFrame.status, 200);

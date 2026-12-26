@@ -33,6 +33,8 @@ jobs:
     timeout-minutes: ${{ matrix.platform == 'win' && 35 || 25 }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Hidden windows on Windows can throttle animation frames and time out screenshot checks.
+      DM_SCREEN_TEST_SHOW_INACTIVE: ${{ matrix.platform == 'win' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
